@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Slice polygonal OBJ models or pack ordered PNG layers into MIRX sprite atlases with `icu sprite-stack`.
+- Preview sprite atlases with indexed MIRX palettes.
 - Inspect the original mesh, rotate the sliced model, vary the exploded-view spacing and export the sprite from the viewer.
 
 ## [v0.11.1] - 2026-09-18

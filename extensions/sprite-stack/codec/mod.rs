@@ -1,4 +1,4 @@
-//! Layered sprite assets stored as a primary RGBA atlas and an SSTK extension.
+//! Layered sprite assets stored as a primary image atlas and an SSTK extension.
 use std::borrow::Cow;
 
 use icu_lib::mirx;
@@ -253,8 +253,9 @@ pub fn decode(bytes: &[u8]) -> Result<Option<SpriteStack>, String> {
         .map_err(|e| format!("invalid sprite image: {e:?}"))?
         .ok_or("sprite primary must be an IMAGE")?;
     let surface = image.surface();
-    if surface.sample_layout() != SampleLayout::RGBA8888 {
-        return Err("sprite primary must use RGBA8888".into());
+    let layout = surface.sample_layout();
+    if layout != SampleLayout::RGBA8888 && !layout.is_indexed() {
+        return Err("sprite primary must use RGBA8888 or an indexed palette".into());
     }
     let payload = chunk.payload();
     let (canvas, map) = checked_layout(payload, surface.width(), surface.height())?;

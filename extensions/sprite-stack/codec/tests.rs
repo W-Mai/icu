@@ -88,6 +88,49 @@ fn png_layers_round_trip_through_a_primary_image_and_checked_geometry() {
 }
 
 #[test]
+fn indexed_atlases_use_their_palette_and_require_binary_alpha() {
+    use mirx::image::{ColorDescription, RawImageAsset, SurfaceDescriptor};
+
+    let template =
+        SpriteStack::from_layers(&[RgbaImage::from_pixel(2, 1, Rgba([0, 0, 0, 255]))]).unwrap();
+    let bytes = encode(&template).unwrap();
+    let reader = Reader::open(&bytes).unwrap();
+    let descriptor = reader
+        .chunks()
+        .find(|chunk| chunk.chunk_type() == KIND)
+        .unwrap()
+        .payload();
+    for (layout, samples) in [
+        (SampleLayout::I1, &[0x40][..]),
+        (SampleLayout::I2, &[0x10][..]),
+        (SampleLayout::I4, &[0x01][..]),
+        (SampleLayout::I8, &[0x00, 0x01][..]),
+    ] {
+        let surface = SurfaceDescriptor::new(2, 1, layout, ColorDescription::SRGB).unwrap();
+        let mut palette = vec![0; layout.color_table_entries().unwrap() as usize * 4];
+        for alpha in [255, 33] {
+            palette[4..8].copy_from_slice(&[70, 30, 210, alpha]);
+            let mut doc = Document::new();
+            let id = doc
+                .push_image(&RawImageAsset::new(surface, &[samples]).with_color_table(&palette))
+                .unwrap();
+            doc.set_primary(id).unwrap();
+            let policy = Policy::infer().with_relocation(Relocation::AssumeRelocatable);
+            doc.push_extension(Extension::borrowed(KIND, descriptor).with_policy(policy))
+                .unwrap();
+            let bytes = doc.encode(&mirx::document::EncodeOptions::new()).unwrap();
+            if alpha == 255 {
+                let sprite = decode(&bytes).unwrap().unwrap();
+                assert_eq!(sprite.atlas.as_raw(), &[0, 0, 0, 0, 70, 30, 210, 255]);
+                assert_eq!(sprite.layers, template.layers);
+            } else {
+                assert!(decode(&bytes).is_err());
+            }
+        }
+    }
+}
+
+#[test]
 fn rejects_invalid_mesh_dimensions_alpha_and_descriptor_ranges() {
     assert!(ObjMesh::parse("v 0 0 0\nf 1 1 -4").is_err());
     assert!(ObjMesh::parse("v inf 0 0\nf 1 1 1").is_err());

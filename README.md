@@ -238,7 +238,7 @@ icu show car.mirx
 
 Model resolution sets the number of cells on the longest axis (1–128, default 32). The importer accepts polygonal OBJ geometry with optional RGB vertex colors in the range 0–1. Uncolored vertices use neutral gray. MTL materials and texture maps are not baked. Closed components have a filled interior and open surfaces retain their shell.
 
-PNG slices share one canvas and use fully opaque or fully transparent pixels. A transparent layer retains its height. The MIRX primary image contains the atlas, and the optional sprite descriptor stores the ordered layer rectangles, pivot and spacing.
+PNG slices share one canvas and use fully opaque or fully transparent pixels. A transparent layer retains its height. The viewer accepts RGBA8888 and indexed MIRX atlases with binary transparency. The optional sprite descriptor stores the ordered layer rectangles, pivot and spacing.
 
 The viewer is implemented with `egui`/`eframe` and runs as a native application or in a browser. It supports drag-and-drop and file selection, raster and animated-image preview, image diffing, MIRX scene inspection, indexed-image inspection, font atlas and glyph-grid views, glyph outline inspection, and font comparison.
 
