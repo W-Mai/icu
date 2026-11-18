@@ -16,6 +16,9 @@ pub fn draw_central_panel(ui: &mut egui::Ui, state: &mut ViewerState) {
         ))
         .show(ui, |ui| {
             draw_central_toolbar(ui, state, content_type);
+            if matches!(content_type, ContentType::Sprite) && !state.context.diff_active {
+                crate::image_viewer::sprite_stack::controls(ui, state);
+            }
             ui.add_space(4.0);
             egui::Frame::new()
                 .fill(crate::image_viewer::ui::theme::tokens::palette(ui.ctx()).mantle)
@@ -34,6 +37,13 @@ pub fn draw_central_panel(ui: &mut egui::Ui, state: &mut ViewerState) {
                     ) {
                         (true, DiffMode::Glyph | DiffMode::Image, _)
                         | (_, _, ContentType::Rgba) => draw_rgba_canvas(ui, state),
+                        (_, _, ContentType::Sprite) => {
+                            if let Some(sprite) =
+                                state.current_image().and_then(ImageItem::sprite).cloned()
+                            {
+                                state.sprite_preview.show(ui, &sprite);
+                            }
+                        }
                         (_, _, ContentType::Font) => {
                             panels::font_panel::draw_font_canvas(ui, state)
                         }
@@ -174,6 +184,10 @@ fn canvas_controls(
     }
 
     match content_type {
+        ContentType::Sprite => CanvasControls {
+            fit: state.sprite_preview.atlas(),
+            actual_size: state.sprite_preview.atlas(),
+        },
         ContentType::Rgba | ContentType::Indexed | ContentType::Path => CanvasControls {
             fit: true,
             actual_size: true,
@@ -226,11 +240,13 @@ fn raster_canvas_target(
     }
 
     match content_type {
-        ContentType::Rgba => state.current_image().map(|image| RasterCanvasTarget {
-            plot_id: ImagePlotter::plot_id("viewer"),
-            width: image.width,
-            height: image.height,
-        }),
+        ContentType::Rgba | ContentType::Sprite => {
+            state.current_image().map(|image| RasterCanvasTarget {
+                plot_id: ImagePlotter::plot_id("viewer"),
+                width: image.width,
+                height: image.height,
+            })
+        }
         ContentType::Indexed => state.current_image().map(|image| RasterCanvasTarget {
             plot_id: ImagePlotter::plot_id("indexed_view"),
             width: image.width,
@@ -346,6 +362,7 @@ pub enum DiffMode {
 
 #[derive(Clone, Copy, Debug)]
 pub enum ContentType {
+    Sprite,
     Rgba,
     Font,
     Path,
@@ -359,6 +376,9 @@ pub fn get_content_type(state: &ViewerState) -> ContentType {
     }
 
     if let Some(image) = state.current_image() {
+        if image.sprite().is_some() {
+            return ContentType::Sprite;
+        }
         if let Some(midata) = &image.midata {
             match midata {
                 MiData::FONT(_) => return ContentType::Font,

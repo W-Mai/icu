@@ -78,6 +78,9 @@ pub fn draw_right_panel_container(ui: &mut egui::Ui, state: &mut ViewerState) {
 
 fn draw_convert_tab(ui: &mut egui::Ui, state: &mut ViewerState) {
     match viewer::get_content_type(state) {
+        viewer::ContentType::Sprite => {
+            crate::image_viewer::sprite_stack::export_controls(ui, state)
+        }
         viewer::ContentType::Rgba => convert_panel::draw_convert_options(ui, state),
         viewer::ContentType::Font => panels::font_panel::draw_font_convert_section(ui, state),
         viewer::ContentType::Path => panels::path_panel::draw_path_export_section(ui, state),

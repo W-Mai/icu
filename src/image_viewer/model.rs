@@ -38,6 +38,7 @@ pub struct Frame {
 
 #[derive(Clone, PartialEq)]
 pub enum FrameSource {
+    Sprite(std::sync::Arc<super::sprite_stack::SpriteDocument>),
     Single {
         pixels: Vec<Color32>,
         width: u32,
@@ -185,7 +186,9 @@ fn playback_state(image: &ImageItem, members: &[SequenceMember]) -> GroupPlaybac
         FrameSource::Animated {
             current, autoplay, ..
         } => (members.get(*current).map(|member| member.id), *autoplay),
-        FrameSource::Single { .. } => (members.first().map(|member| member.id), true),
+        FrameSource::Sprite(_) | FrameSource::Single { .. } => {
+            (members.first().map(|member| member.id), true)
+        }
     };
     GroupPlayback {
         current_member,
@@ -235,8 +238,16 @@ fn sequence_image(
 }
 
 impl ImageItem {
+    pub fn sprite(&self) -> Option<&std::sync::Arc<super::sprite_stack::SpriteDocument>> {
+        match &self.frames {
+            FrameSource::Sprite(sprite) => Some(sprite),
+            _ => None,
+        }
+    }
+
     pub fn current_pixels(&self) -> (&[Color32], u32, u32) {
         match &self.frames {
+            FrameSource::Sprite(sprite) => (&sprite.pixels, self.width, self.height),
             FrameSource::Single {
                 pixels,
                 width,
@@ -311,20 +322,20 @@ impl ImageItem {
     pub fn autoplay(&self) -> bool {
         match &self.frames {
             FrameSource::Animated { autoplay, .. } => *autoplay,
-            FrameSource::Single { .. } => false,
+            FrameSource::Sprite(_) | FrameSource::Single { .. } => false,
         }
     }
 
     pub fn frame_count(&self) -> usize {
         match &self.frames {
-            FrameSource::Single { .. } => 1,
+            FrameSource::Sprite(_) | FrameSource::Single { .. } => 1,
             FrameSource::Animated { frames, .. } => frames.len().max(1),
         }
     }
 
     pub fn total_duration(&self) -> Option<Duration> {
         match &self.frames {
-            FrameSource::Single { .. } => None,
+            FrameSource::Sprite(_) | FrameSource::Single { .. } => None,
             FrameSource::Animated { frames, .. } => Some(
                 frames
                     .iter()
@@ -1119,6 +1130,7 @@ pub struct ViewerState {
     pub font_rendered_preview: Option<icu_lib::image::RgbaImage>,
     pub selected_op: Option<usize>,
     pub path_mode: PathMode,
+    pub sprite_preview: super::sprite_stack::SpritePreview,
     pub indexed_hover_palette: Option<u8>,
     pub indexed_edit_palette: Option<usize>,
     pub indexed_edit_color: Color32,
@@ -1726,7 +1738,7 @@ impl ViewerState {
                 let SidebarItem::Image(image) = &self.items[index].content else {
                     return None;
                 };
-                (image.frame_count() == 1).then_some((
+                (image.sprite().is_none() && image.frame_count() == 1).then_some((
                     index,
                     SequenceMember {
                         id: *id,
@@ -1795,7 +1807,8 @@ impl ViewerState {
             let SidebarItem::Image(image) = &item.content else {
                 continue;
             };
-            if image.frame_count() != 1
+            if image.sprite().is_some()
+                || image.frame_count() != 1
                 || !matches!(
                     image.midata,
                     None | Some(MiData::RGBA(_)) | Some(MiData::INDEXED(_))
@@ -1936,12 +1949,14 @@ impl ViewerState {
     #[allow(dead_code)]
     pub fn replace_id(&mut self, id: WorkspaceId, content: SidebarItem) -> Option<SidebarItem> {
         let item = self.items.iter_mut().find(|item| item.id == id)?;
+        item.content_revision = item.content_revision.saturating_add(1);
         let previous = std::mem::replace(&mut item.content, content);
         self.invalidate_derived_state();
         Some(previous)
     }
 
     fn invalidate_selection_state(&mut self) {
+        self.sprite_preview = Default::default();
         self.selected_op = None;
         self.indexed_hover_palette = None;
         self.indexed_edit_palette = None;
@@ -2046,6 +2061,7 @@ impl Default for ViewerState {
             font_rendered_preview: None,
             selected_op: None,
             path_mode: PathMode::default(),
+            sprite_preview: Default::default(),
             indexed_hover_palette: None,
             indexed_edit_palette: None,
             indexed_edit_color: Color32::WHITE,

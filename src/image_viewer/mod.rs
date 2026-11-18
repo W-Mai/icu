@@ -4,6 +4,7 @@ use eframe::egui::DroppedFile;
 pub mod app;
 pub mod model;
 pub mod plotter;
+mod sprite_stack;
 pub mod ui;
 pub mod utils;
 mod webp_animation;

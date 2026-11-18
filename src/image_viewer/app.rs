@@ -314,6 +314,9 @@ impl eframe::App for MyEguiApp {
                     .selected_id
                     .and_then(|id| self.state.item(id))
                     .and_then(|it| match it {
+                        SidebarItem::Image(img) if img.sprite().is_some() => {
+                            Some(ExportKind::Convert)
+                        }
                         SidebarItem::Image(img) => img.midata.as_ref().map(|m| match m {
                             MiData::RGBA(_) => ExportKind::Convert,
                             MiData::PATH(_) | MiData::INDEXED(_) => ExportKind::Png,

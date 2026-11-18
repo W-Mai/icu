@@ -13,6 +13,7 @@ pub mod font_render;
 pub mod font_subset;
 pub mod frames;
 pub mod scene_render;
+pub mod sprite;
 
 pub struct Mirx;
 
@@ -381,18 +382,23 @@ fn encode_fonts(fonts: &[mirx::font::Font]) -> Vec<u8> {
 }
 
 fn decode_coded_image(image: mirx::image::EncodedImageView<'_>) -> Option<RgbaImage> {
+    let limits = mirx::reader::PayloadLimits::HOST;
+    if image.group_count() > limits.max_raster_groups() as usize {
+        return None;
+    }
     let mut slots = vec![None; image.group_count()];
-    let mut budget =
-        mirx::image::CoverageBudget::new(mirx::reader::PayloadLimits::HOST.max_raster_work());
+    let mut budget = mirx::image::CoverageBudget::new(limits.max_raster_work());
     let groups = image.groups_into(&mut slots, &mut budget).ok()?;
     let plan = groups
-        .decode_plan(
-            mirx::image::SurfaceRequirements::new(),
-            &mirx::reader::PayloadLimits::HOST,
-        )
+        .decode_plan(mirx::image::SurfaceRequirements::new(), &limits)
         .ok()?;
-    let mut output = vec![0; plan.memory_plan().byte_len() as usize];
-    let mut workspace = vec![0; plan.workspace_requirements().byte_len()];
+    let output_len = plan.memory_plan().byte_len() as usize;
+    let workspace_len = plan.workspace_requirements().byte_len();
+    if output_len > limits.max_decoded_bytes() || workspace_len > limits.max_decoded_bytes() {
+        return None;
+    }
+    let mut output = vec![0; output_len];
+    let mut workspace = vec![0; workspace_len];
     let surface = plan.decode_into(&mut output, &mut workspace).ok()?;
     surface_to_rgba(surface)
 }

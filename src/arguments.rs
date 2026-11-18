@@ -129,6 +129,20 @@ pub(crate) enum SubCommands {
     /// Encode an animated GIF, APNG, or WebP as a MIRX FRAMES timeline
     EncodeFrames(EncodeFramesArgs),
 
+    /// Slice a Wavefront OBJ or pack PNG layers in bottom-to-top order.
+    SpriteStack {
+        #[arg(required = true, num_args = 1.., value_hint = clap::ValueHint::FilePath)]
+        inputs: Vec<std::path::PathBuf>,
+
+        /// Destination MIRX file, which must not already exist.
+        #[arg(short = 'O', long, value_hint = clap::ValueHint::FilePath)]
+        out: std::path::PathBuf,
+
+        /// Number of cells on the model's longest axis (OBJ input only).
+        #[arg(long)]
+        resolution: Option<u16>,
+    },
+
     /// Bake a TTF/OTF font into a mirx FONT chunk (SDF or grayscale atlas)
     BakeFont {
         #[arg(value_hint = clap::ValueHint::FilePath)]
@@ -489,6 +503,7 @@ pub fn parse_args() -> Args {
                 }
             }
             SubCommands::EncodeFrames(_)
+            | SubCommands::SpriteStack { .. }
             | SubCommands::BakeFont { .. }
             | SubCommands::MergeFonts { .. } => {}
         }

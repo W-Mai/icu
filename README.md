@@ -94,6 +94,7 @@ Run `icu --help` or `icu <command> --help` for the complete, version-specific op
 | `icu show [FILES]...` | Open the native viewer. With no files, it opens an empty viewer. |
 | `icu convert <INPUTS>... -F <FORMAT>` | Convert files or a directory to another format. |
 | `icu encode-frames <INPUT> -O <OUTPUT>` | Encode an animated GIF, APNG, or WebP as a MIRX FRAMES timeline. |
+| `icu sprite-stack <INPUTS>... --out <OUTPUT>` | Slice a Wavefront OBJ or pack bottom-to-top PNG layers as a MIRX sprite. |
 | `icu bake-font <TTF>` | Bake a TTF/OTF font into a MIRX SDF or grayscale atlas. |
 | `icu merge-fonts <INPUTS>... -O <OUTPUT>` | Merge MIRX font files into one multi-font bundle. |
 
@@ -224,6 +225,18 @@ icu -I fish | source
 PowerShell and Elvish are also supported; run `icu -I <shell>` to emit the completion script.
 
 ## Viewer
+
+Open an OBJ to inspect its shape and adjust the slice resolution. Open the exported MIRX to rotate the layered model, spread the layers apart, or inspect the underlying image atlas.
+
+```shell
+icu sprite-stack car.obj --resolution 48 --out car.mirx
+icu sprite-stack base.png body.png roof.png --out hand-drawn.mirx
+icu show car.mirx
+```
+
+Model resolution sets the number of cells on the longest axis (1–128, default 32). The importer accepts polygonal OBJ geometry with optional RGB vertex colors in the range 0–1. Uncolored vertices use neutral gray. MTL materials and texture maps are not baked. Closed components have a filled interior and open surfaces retain their shell.
+
+PNG slices share one canvas and use fully opaque or fully transparent pixels. A transparent layer retains its height. The MIRX primary image contains the atlas, and the optional sprite descriptor stores the ordered layer rectangles, pivot and spacing.
 
 The viewer is implemented with `egui`/`eframe` and runs as a native application or in a browser. It supports drag-and-drop and file selection, raster and animated-image preview, image diffing, MIRX scene inspection, indexed-image inspection, font atlas and glyph-grid views, glyph outline inspection, and font comparison.
 

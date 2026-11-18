@@ -96,6 +96,17 @@ fn decode_dropped_file(file: &DroppedFile, input_format: ImageFormatCategory) ->
         None => std::fs::read(&file_path_info).ok()?,
     };
 
+    if input_format == ImageFormatCategory::Auto {
+        match super::sprite_stack::open(&file_path_info, &data) {
+            Ok(Some(item)) => return Some(item),
+            Err(error) => {
+                log::error!("{file_path_info}: {error}");
+                return None;
+            }
+            Ok(None) => {}
+        }
+    }
+
     if input_format != ImageFormatCategory::LVGL_V9
         && let Some(item) = decode_animation(&file_path_info, &data)
     {
@@ -761,7 +772,7 @@ fn unique_batch_path(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn write_native_export(
+pub(super) fn write_native_export(
     path: &Path,
     data: Vec<u8>,
     extension: &str,
@@ -803,7 +814,7 @@ fn encode_export_source_with_params(
 }
 
 #[cfg(target_arch = "wasm32")]
-fn save_export_bytes(label: &str, extension: &str, data: Vec<u8>) {
+pub(super) fn save_export_bytes(label: &str, extension: &str, data: Vec<u8>) {
     use eframe::wasm_bindgen::JsCast;
     let Some(window) = web_sys::window() else {
         return;
@@ -1018,12 +1029,9 @@ pub fn encode_gif_frames(
     let mut frames = Vec::new();
     for item in items {
         match &item.frames {
-            FrameSource::Single {
-                pixels,
-                width,
-                height,
-            } => {
-                frames.push(encoded_frame(pixels, *width, *height, options.interval)?);
+            FrameSource::Single { .. } | FrameSource::Sprite(_) => {
+                let (pixels, width, height) = item.current_pixels();
+                frames.push(encoded_frame(pixels, width, height, options.interval)?);
             }
             FrameSource::Animated {
                 frames: item_frames,
@@ -1113,14 +1121,11 @@ fn animation_frames(items: &[ImageItem]) -> Vec<super::webp_animation::ExportFra
     items
         .iter()
         .flat_map(|item| match &item.frames {
-            FrameSource::Single {
-                pixels,
-                width,
-                height,
-            } => {
+            FrameSource::Single { .. } | FrameSource::Sprite(_) => {
+                let (pixels, width, height) = item.current_pixels();
                 let rgba = match &item.midata {
                     Some(MiData::INDEXED(indexed))
-                        if indexed.width == *width && indexed.height == *height =>
+                        if indexed.width == width && indexed.height == height =>
                     {
                         indexed.rgba.as_raw().clone()
                     }
@@ -1128,8 +1133,8 @@ fn animation_frames(items: &[ImageItem]) -> Vec<super::webp_animation::ExportFra
                 };
                 vec![super::webp_animation::ExportFrame {
                     rgba,
-                    width: *width,
-                    height: *height,
+                    width,
+                    height,
                     left: 0,
                     top: 0,
                     delay: Duration::ZERO,
@@ -1177,6 +1182,12 @@ pub fn convert_image(
     params: &ConvertParams,
 ) -> Result<(Vec<u8>, String), String> {
     let output_format = params.output_format;
+    if output_format == ImageFormat::MIRX
+        && let Some(sprite) = image_item.sprite()
+    {
+        return icu_lib::endecoder::mirui::sprite::encode(&sprite.stack)
+            .map(|data| (data, "mirx".to_owned()));
+    }
     if output_format == ImageFormat::APNG {
         return Err("APNG output requires an animated export target".to_string());
     }
