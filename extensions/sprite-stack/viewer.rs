@@ -428,7 +428,8 @@ fn project_layers(
         } else {
             n
         };
-        let [x, y, width, height] = stack.layers[i];
+        let region = stack.layers[i];
+        let (x, y, width, height) = (region.x(), region.y(), region.width(), region.height());
         if width == 0 || height == 0 {
             continue;
         }
@@ -575,6 +576,7 @@ mod tests {
     use crate::converter::ImageFormatCategory;
     use crate::image_viewer::model::{ConvertParams, ImageFormat};
     use crate::image_viewer::utils::{convert_image, process_images_with_format};
+    use icu_lib::mirx::image::Region;
 
     fn layers() -> SpriteStack {
         SpriteStack {
@@ -582,7 +584,11 @@ mod tests {
             canvas: [2, 2],
             pivot: [1.0, 1.0],
             spacing: 1.0,
-            layers: vec![[0, 0, 2, 2], [0; 4], [2, 0, 2, 2]],
+            layers: vec![
+                Region::new(0, 0, 2, 2).unwrap(),
+                Region::new(0, 0, 0, 0).unwrap(),
+                Region::new(2, 0, 2, 2).unwrap(),
+            ],
         }
     }
 
@@ -658,7 +664,7 @@ mod tests {
             canvas: [4, 2],
             pivot: [2.0, 1.0],
             spacing: 1.0,
-            layers: vec![[2046, 0, 4, 2]],
+            layers: vec![Region::new(2046, 0, 4, 2).unwrap()],
         };
         let image = item("long.mirx".into(), 0, stack, None);
         let doc = image.sprite().unwrap();

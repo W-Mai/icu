@@ -1,5 +1,7 @@
 use super::*;
 use image::Rgba;
+use mirui_sprite_stack_format::{CHUNK_TYPE, relocation_policy};
+use mirx::{ChunkType, extension::Extension};
 
 const CUBE: &str = "v 0 0 0 1 0 0\nv 1 0 0 1 0 0\nv 1 0 1 1 0 0\nv 0 0 1 1 0 0\n\
 v 0 1 0 1 0 0\nv 1 1 0 1 0 0\nv 1 1 1 1 0 0\nv 0 1 1 1 0 0\n\
@@ -10,10 +12,10 @@ fn closed_cube_fills_voxel_centers_including_face_diagonals() {
     let stack = SpriteStack::from_obj(CUBE, 8).unwrap();
     assert_eq!(stack.canvas, [8, 8]);
     assert_eq!(stack.layers.len(), 8);
-    for [x, y, w, h] in &stack.layers {
-        for v in 0..*h {
-            for u in 0..*w {
-                assert_eq!(stack.atlas.get_pixel(x + u, y + v).0, [255, 0, 0, 255]);
+    for layer in &stack.layers {
+        for y in layer.y()..layer.bottom() {
+            for x in layer.x()..layer.right() {
+                assert_eq!(stack.atlas.get_pixel(x, y).0, [255, 0, 0, 255]);
             }
         }
     }
@@ -42,12 +44,12 @@ fn open_and_concave_faces_retain_uncovered_space_and_layer_order() {
     )
     .unwrap();
     assert_eq!(stack.layers.len(), 8);
-    assert!(stack.layers[1..7].iter().all(|r| *r == [0; 4]));
-    let [x, y, ..] = stack.layers[0];
+    assert!(stack.layers[1..7].iter().all(|r| r.is_empty()));
+    let (x, y) = (stack.layers[0].x(), stack.layers[0].y());
     assert_eq!(stack.atlas.get_pixel(x + 6, y + 6)[3], 0);
     assert_eq!(stack.atlas.get_pixel(x + 6, y + 1)[3], 255);
     assert_eq!(stack.atlas.get_pixel(x + 1, y + 6)[3], 255);
-    assert_ne!(stack.layers[7], [0; 4]);
+    assert!(!stack.layers[7].is_empty());
     let sideways = SpriteStack::from_obj("v 0 0 0\nv 0 2 0\nv 0 2 4\nf 1 2 3", 8).unwrap();
     assert_eq!(sideways.canvas, [1, 8]);
     assert_eq!(sideways.layers.len(), 4);
@@ -72,14 +74,17 @@ fn png_layers_round_trip_through_a_primary_image_and_checked_geometry() {
         reader.primary().unwrap().unwrap().chunk_type(),
         ChunkType::IMAGE
     );
-    let ext = reader.chunks().find(|c| c.chunk_type() == KIND).unwrap();
+    let ext = reader
+        .chunks()
+        .find(|c| c.chunk_type() == CHUNK_TYPE)
+        .unwrap();
     assert_eq!(
         &ext.payload()[..24],
         &[
             83, 83, 84, 75, 1, 0, 2, 0, 2, 0, 4, 0, 128, 255, 255, 255, 64, 1, 0, 0, 192, 0, 0, 0
         ]
     );
-    assert_eq!(stack.layers[1], [0; 4]);
+    assert!(stack.layers[1].is_empty());
     assert_eq!(decode(&data).unwrap().unwrap(), stack);
     let mut corrupt = data.clone();
     corrupt[ext.payload_offset() as usize + 4] = 2;
@@ -97,7 +102,7 @@ fn indexed_atlases_use_their_palette_and_require_binary_alpha() {
     let reader = Reader::open(&bytes).unwrap();
     let descriptor = reader
         .chunks()
-        .find(|chunk| chunk.chunk_type() == KIND)
+        .find(|chunk| chunk.chunk_type() == CHUNK_TYPE)
         .unwrap()
         .payload();
     for (layout, samples) in [
@@ -115,8 +120,8 @@ fn indexed_atlases_use_their_palette_and_require_binary_alpha() {
                 .push_image(&RawImageAsset::new(surface, &[samples]).with_color_table(&palette))
                 .unwrap();
             doc.set_primary(id).unwrap();
-            let policy = Policy::infer().with_relocation(Relocation::AssumeRelocatable);
-            doc.push_extension(Extension::borrowed(KIND, descriptor).with_policy(policy))
+            let policy = relocation_policy();
+            doc.push_extension(Extension::borrowed(CHUNK_TYPE, descriptor).with_policy(policy))
                 .unwrap();
             let bytes = doc.encode(&mirx::document::EncodeOptions::new()).unwrap();
             if alpha == 255 {
@@ -142,9 +147,9 @@ fn rejects_invalid_mesh_dimensions_alpha_and_descriptor_ranges() {
         SpriteStack::from_layers(&[RgbaImage::from_pixel(1, 1, Rgba([5, 6, 7, 254]))]).is_err()
     );
     let mut stack = SpriteStack::from_layers(&[RgbaImage::new(1, 1); 1]).unwrap();
-    stack.layers[0] = [1, 0, 0, 0];
+    stack.layers[0] = Region::new(1, 0, 0, 0).unwrap();
     assert!(encode(&stack).is_err());
-    stack.layers = vec![[0; 4]; 3];
+    stack.layers = vec![Region::new(0, 0, 0, 0).unwrap(); 3];
     stack.spacing = 8388607.;
     assert!(encode(&stack).is_err());
     stack.spacing = 1.;
