@@ -4,7 +4,6 @@ use eframe::egui::DroppedFile;
 pub mod app;
 pub mod model;
 pub mod plotter;
-mod sprite_stack;
 pub mod ui;
 pub mod utils;
 mod webp_animation;
@@ -51,7 +50,6 @@ pub fn show_image(files: Vec<DroppedFile>, input_format: crate::converter::Image
     eframe::WebLogger::init(log::LevelFilter::Debug).ok();
 
     let web_options = eframe::WebOptions::default();
-    let input_format = input_format;
 
     wasm_bindgen_futures::spawn_local(async move {
         let document = web_sys::window()

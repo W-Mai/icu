@@ -13,7 +13,6 @@ pub mod font_render;
 pub mod font_subset;
 pub mod frames;
 pub mod scene_render;
-pub mod sprite;
 
 pub struct Mirx;
 
@@ -403,7 +402,8 @@ fn decode_coded_image(image: mirx::image::EncodedImageView<'_>) -> Option<RgbaIm
     surface_to_rgba(surface)
 }
 
-fn decode_image(image: mirx::image::ImageRef<'_>) -> Option<RgbaImage> {
+/// Converts a parsed raw or encoded MIRX image into RGBA pixels.
+pub fn decode_image(image: mirx::image::ImageRef<'_>) -> Option<RgbaImage> {
     match image {
         mirx::image::ImageRef::Raw(surface) => surface_to_rgba(surface),
         mirx::image::ImageRef::Encoded(encoded) => decode_coded_image(encoded),

@@ -75,7 +75,9 @@ fn png_layers_round_trip_through_a_primary_image_and_checked_geometry() {
     let ext = reader.chunks().find(|c| c.chunk_type() == KIND).unwrap();
     assert_eq!(
         &ext.payload()[..24],
-        &[83, 83, 84, 75, 1, 0, 2, 0, 2, 0, 4, 0, 128, 255, 255, 255, 64, 1, 0, 0, 192, 0, 0, 0]
+        &[
+            83, 83, 84, 75, 1, 0, 2, 0, 2, 0, 4, 0, 128, 255, 255, 255, 64, 1, 0, 0, 192, 0, 0, 0
+        ]
     );
     assert_eq!(stack.layers[1], [0; 4]);
     assert_eq!(decode(&data).unwrap().unwrap(), stack);

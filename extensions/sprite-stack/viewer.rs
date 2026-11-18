@@ -1,8 +1,8 @@
-use super::model::{FrameSource, ImageItem, SidebarItem, ViewerState};
-use super::utils::color32_from_rgba;
+use super::codec::{self, ObjMesh, SpriteStack};
+use crate::image_viewer::model::{FrameSource, ImageItem, SidebarItem, ViewerState};
+use crate::image_viewer::utils::color32_from_rgba;
 use eframe::egui::{self, Color32, Pos2, Vec2};
 use icu_lib::endecoder::ImageInfo;
-use icu_lib::endecoder::mirui::sprite::{self, ObjMesh, SpriteStack};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -57,15 +57,15 @@ pub fn open(path: &str, bytes: &[u8]) -> Result<Option<ImageItem>, String> {
         let mesh = Arc::new(ObjMesh::parse(
             std::str::from_utf8(bytes).map_err(|e| e.to_string())?,
         )?);
-        let stack = mesh.slice(sprite::DEFAULT_RESOLUTION)?;
+        let stack = mesh.slice(codec::DEFAULT_RESOLUTION)?;
         Ok(Some(item(
             path.to_owned(),
             size,
             stack,
-            Some((mesh, sprite::DEFAULT_RESOLUTION)),
+            Some((mesh, codec::DEFAULT_RESOLUTION)),
         )))
     } else if bytes.starts_with(b"MIRX") {
-        Ok(sprite::decode(bytes)?.map(|stack| item(path.to_owned(), size, stack, None)))
+        Ok(codec::decode(bytes)?.map(|stack| item(path.to_owned(), size, stack, None)))
     } else {
         Ok(None)
     }
@@ -134,7 +134,7 @@ pub fn controls(ui: &mut egui::Ui, state: &mut ViewerState) {
         if let Some((_, resolution)) = &doc.source {
             let desired = state.sprite_preview.resolution.get_or_insert(*resolution);
             ui.add(
-                egui::Slider::new(&mut *desired, 1..=sprite::MAX_RESOLUTION)
+                egui::Slider::new(&mut *desired, 1..=codec::MAX_RESOLUTION)
                     .text(t!("sprite_resolution")),
             );
             let desired = *desired;
@@ -193,7 +193,7 @@ fn export_selected(state: &mut ViewerState) {
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("sprite");
-    let result = sprite::encode(&doc.stack).and_then(|bytes| {
+    let result = codec::encode(&doc.stack).and_then(|bytes| {
         #[cfg(not(target_arch = "wasm32"))]
         {
             if let Some(path) = rfd::FileDialog::new()
@@ -201,11 +201,11 @@ fn export_selected(state: &mut ViewerState) {
                 .set_file_name(format!("{name}.mirx"))
                 .save_file()
             {
-                super::utils::write_native_export(&path, bytes, "mirx")?;
+                crate::image_viewer::utils::write_native_export(&path, bytes, "mirx")?;
             }
         }
         #[cfg(target_arch = "wasm32")]
-        super::utils::save_export_bytes(name, "mirx", bytes);
+        crate::image_viewer::utils::save_export_bytes(name, "mirx", bytes);
         Ok(())
     });
     state.sprite_preview.error = result.err();
@@ -331,7 +331,9 @@ impl AtlasTextures {
 
     fn show_flat(&self, ui: &mut egui::Ui) {
         egui_plot::Plot::new("sprite atlas")
-            .id(super::plotter::ImagePlotter::plot_id("viewer"))
+            .id(crate::image_viewer::plotter::ImagePlotter::plot_id(
+                "viewer",
+            ))
             .data_aspect(1.0)
             .show_background(false)
             .show(ui, |plot| {

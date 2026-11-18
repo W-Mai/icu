@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use image::Rgba;
 
-use super::{PackedAtlas, SpriteStack, MAX_RESOLUTION};
+use super::{MAX_RESOLUTION, PackedAtlas, SpriteStack};
 
 type Point = [f64; 3];
 const MAX_GEOMETRY: usize = 200_000;

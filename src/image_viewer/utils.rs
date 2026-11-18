@@ -97,7 +97,7 @@ fn decode_dropped_file(file: &DroppedFile, input_format: ImageFormatCategory) ->
     };
 
     if input_format == ImageFormatCategory::Auto {
-        match super::sprite_stack::open(&file_path_info, &data) {
+        match crate::sprite_stack::viewer::open(&file_path_info, &data) {
             Ok(Some(item)) => return Some(item),
             Err(error) => {
                 log::error!("{file_path_info}: {error}");
@@ -772,7 +772,7 @@ fn unique_batch_path(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn write_native_export(
+pub(crate) fn write_native_export(
     path: &Path,
     data: Vec<u8>,
     extension: &str,
@@ -814,7 +814,7 @@ fn encode_export_source_with_params(
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(super) fn save_export_bytes(label: &str, extension: &str, data: Vec<u8>) {
+pub(crate) fn save_export_bytes(label: &str, extension: &str, data: Vec<u8>) {
     use eframe::wasm_bindgen::JsCast;
     let Some(window) = web_sys::window() else {
         return;
@@ -1185,7 +1185,7 @@ pub fn convert_image(
     if output_format == ImageFormat::MIRX
         && let Some(sprite) = image_item.sprite()
     {
-        return icu_lib::endecoder::mirui::sprite::encode(&sprite.stack)
+        return crate::sprite_stack::codec::encode(&sprite.stack)
             .map(|data| (data, "mirx".to_owned()));
     }
     if output_format == ImageFormat::APNG {
@@ -1602,11 +1602,10 @@ fn pick_web_input(
                     let buf = wasm_bindgen_futures::JsFuture::from(file.array_buffer())
                         .await
                         .ok()
-                        .and_then(|b| js_sys::Uint8Array::new(&b).to_vec().try_into().ok())
-                        .map(|v: std::borrow::Cow<'_, [u8]>| v.into_owned())
+                        .map(|b| js_sys::Uint8Array::new(&b).to_vec())
                         .unwrap_or_default();
                     out.push(DroppedFile {
-                        name: name.into(),
+                        name,
                         bytes: Some(std::sync::Arc::from(buf)),
                         ..Default::default()
                     });

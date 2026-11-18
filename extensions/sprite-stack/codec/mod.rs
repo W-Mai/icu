@@ -1,13 +1,13 @@
 //! Layered sprite assets stored as a primary RGBA atlas and an SSTK extension.
 use std::borrow::Cow;
 
+use icu_lib::mirx;
 use image::RgbaImage;
 use mirx::extension::{Extension, Policy, Relocation};
 use mirx::image::{AtlasMap, ColorFormat, ImageAsset, SampleLayout};
 use mirx::reader::{PayloadLimits, ReadOptions};
 use mirx::{ChunkFlags, ChunkType, Document, Reader};
 
-#[path = "sprite_mesh.rs"]
 mod mesh;
 pub use mesh::ObjMesh;
 
@@ -113,6 +113,7 @@ impl PackedAtlas {
     }
 }
 
+#[cfg(any(test, not(target_arch = "wasm32")))]
 impl SpriteStack {
     pub fn from_obj(text: &str, longest_axis: u16) -> Result<Self, String> {
         ObjMesh::parse(text)?.slice(longest_axis)
@@ -263,7 +264,8 @@ pub fn decode(bytes: &[u8]) -> Result<Option<SpriteStack>, String> {
         .collect();
     let value =
         |at: usize| f64::from(i32::from_le_bytes(payload[at..at + 4].try_into().unwrap())) / 256.;
-    let atlas = super::decode_image(image).ok_or("cannot decode sprite atlas")?;
+    let atlas =
+        icu_lib::endecoder::mirui::decode_image(image).ok_or("cannot decode sprite atlas")?;
     opaque_or_clear(&atlas)?;
     Ok(Some(SpriteStack {
         atlas,
@@ -275,5 +277,4 @@ pub fn decode(bytes: &[u8]) -> Result<Option<SpriteStack>, String> {
 }
 
 #[cfg(test)]
-#[path = "sprite_tests.rs"]
 mod tests;

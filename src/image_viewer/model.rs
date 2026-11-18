@@ -38,7 +38,7 @@ pub struct Frame {
 
 #[derive(Clone, PartialEq)]
 pub enum FrameSource {
-    Sprite(std::sync::Arc<super::sprite_stack::SpriteDocument>),
+    Sprite(std::sync::Arc<crate::sprite_stack::viewer::SpriteDocument>),
     Single {
         pixels: Vec<Color32>,
         width: u32,
@@ -238,7 +238,7 @@ fn sequence_image(
 }
 
 impl ImageItem {
-    pub fn sprite(&self) -> Option<&std::sync::Arc<super::sprite_stack::SpriteDocument>> {
+    pub fn sprite(&self) -> Option<&std::sync::Arc<crate::sprite_stack::viewer::SpriteDocument>> {
         match &self.frames {
             FrameSource::Sprite(sprite) => Some(sprite),
             _ => None,
@@ -1130,7 +1130,7 @@ pub struct ViewerState {
     pub font_rendered_preview: Option<icu_lib::image::RgbaImage>,
     pub selected_op: Option<usize>,
     pub path_mode: PathMode,
-    pub sprite_preview: super::sprite_stack::SpritePreview,
+    pub sprite_preview: crate::sprite_stack::viewer::SpritePreview,
     pub indexed_hover_palette: Option<u8>,
     pub indexed_edit_palette: Option<usize>,
     pub indexed_edit_color: Color32,

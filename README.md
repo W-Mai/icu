@@ -226,6 +226,8 @@ PowerShell and Elvish are also supported; run `icu -I <shell>` to emit the compl
 
 ## Viewer
 
+The ICU application includes the [sprite-stack extension](extensions/sprite-stack). It provides model slicing and preview on top of the public MIRX image API.
+
 Open an OBJ to inspect its shape and adjust the slice resolution. Open the exported MIRX to rotate the layered model, spread the layers apart, or inspect the underlying image atlas.
 
 ```shell

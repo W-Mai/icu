@@ -17,7 +17,7 @@ pub fn draw_central_panel(ui: &mut egui::Ui, state: &mut ViewerState) {
         .show(ui, |ui| {
             draw_central_toolbar(ui, state, content_type);
             if matches!(content_type, ContentType::Sprite) && !state.context.diff_active {
-                crate::image_viewer::sprite_stack::controls(ui, state);
+                crate::sprite_stack::viewer::controls(ui, state);
             }
             ui.add_space(4.0);
             egui::Frame::new()

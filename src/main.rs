@@ -24,6 +24,8 @@ pub mod converter;
 mod cus_component;
 mod font_charset;
 mod image_viewer;
+#[path = "../extensions/sprite-stack/mod.rs"]
+mod sprite_stack;
 mod utils;
 
 #[macro_use]
