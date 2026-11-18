@@ -1,3 +1,4 @@
+use crate::image_viewer::import::ImportKind;
 use crate::image_viewer::model::{SidebarItem, ViewerState};
 use crate::image_viewer::ui;
 use crate::image_viewer::utils::process_images_with_format;
@@ -59,7 +60,7 @@ impl MyEguiApp {
         state.clear_items();
     }
 
-    fn ui_file_drag_and_drop(&mut self, ctx: &egui::Context) {
+    fn draw_file_drop_overlay(ctx: &egui::Context) {
         if !ctx.input(|i| i.raw.hovered_files.is_empty()) {
             const MAX_PREVIEW_FILES: usize = 3;
             let (file_count, file_names) = ctx.input(|i| {
@@ -147,27 +148,6 @@ impl MyEguiApp {
                     palette.overlay0,
                 );
             }
-        }
-
-        ctx.input(|i| {
-            if !i.raw.dropped_files.is_empty() {
-                self.state.dropped_files = i.raw.dropped_files.clone();
-            }
-        });
-
-        if !self.state.dropped_files.is_empty() {
-            let new_items: Vec<SidebarItem> =
-                process_images_with_format(&self.state.dropped_files, self.state.input_format)
-                    .into_iter()
-                    .map(SidebarItem::Image)
-                    .collect();
-            let was_empty = self.state.is_empty();
-            self.state.insert_and_select_first(new_items);
-
-            if was_empty && !self.state.is_empty() {
-                self.state.context.right_tab = crate::image_viewer::model::RightTab::Info;
-            }
-            self.state.dropped_files.clear();
         }
     }
 }
@@ -269,33 +249,7 @@ impl eframe::App for MyEguiApp {
             ctx.input(|i| i.modifiers.mac_cmd || i.modifiers.ctrl || i.modifiers.command);
         if mod_down {
             if ctx.input(|i| i.key_pressed(egui::Key::O)) {
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    let files: Vec<DroppedFile> = rfd::FileDialog::new()
-                        .pick_files()
-                        .unwrap_or_default()
-                        .into_iter()
-                        .map(|p| DroppedFile {
-                            path: Some(p),
-                            ..Default::default()
-                        })
-                        .collect();
-                    if !files.is_empty() {
-                        let new_items: Vec<SidebarItem> =
-                            process_images_with_format(&files, self.state.input_format)
-                                .into_iter()
-                                .map(SidebarItem::Image)
-                                .collect();
-                        self.state.insert_and_select_first(new_items);
-                    }
-                }
-                #[cfg(target_arch = "wasm32")]
-                {
-                    crate::image_viewer::utils::pick_files_web(
-                        self.state.pending_dropped.clone(),
-                        ctx.clone(),
-                    );
-                }
+                self.state.request_import(ImportKind::Files, ctx);
             }
             if ctx.input(|i| i.key_pressed(egui::Key::D)) {
                 use crate::image_viewer::model::RightTab;
@@ -337,25 +291,20 @@ impl eframe::App for MyEguiApp {
             }
         }
 
+        let mut files = ctx.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
+        #[cfg(not(target_arch = "wasm32"))]
+        files.extend(self.state.import_picker.update(_frame, ctx));
         #[cfg(target_arch = "wasm32")]
-        {
-            let pending: Vec<DroppedFile> =
-                std::mem::take(&mut *self.state.pending_dropped.borrow_mut());
-            if !pending.is_empty() {
-                let new_items: Vec<SidebarItem> =
-                    process_images_with_format(&pending, self.state.input_format)
-                        .into_iter()
-                        .map(SidebarItem::Image)
-                        .collect();
-                let was_empty = self.state.is_empty();
-                self.state.insert_and_select_first(new_items);
-                if was_empty && !self.state.is_empty() {
-                    self.state.context.right_tab = crate::image_viewer::model::RightTab::Info;
-                }
+        files.append(&mut self.state.pending_dropped.borrow_mut());
+        if !files.is_empty() {
+            let was_empty = self.state.is_empty();
+            let images = process_images_with_format(&files, self.state.input_format);
+            self.state
+                .insert_and_select_first(images.into_iter().map(SidebarItem::Image));
+            if was_empty && !self.state.is_empty() {
+                self.state.context.right_tab = crate::image_viewer::model::RightTab::Info;
             }
         }
-
-        self.ui_file_drag_and_drop(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -369,9 +318,53 @@ impl eframe::App for MyEguiApp {
         ui::draw_right_panel_container(ui, &mut self.state);
 
         ui::draw_central_panel(ui, &mut self.state);
+        Self::draw_file_drop_overlay(ui.ctx());
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, eframe::APP_KEY, &self.state.context);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::App;
+
+    #[test]
+    fn file_hover_paints_only_in_ui_and_a_drop_imports_without_a_picker() {
+        let mut app = MyEguiApp {
+            state: ViewerState::default(),
+        };
+        let mut frame = eframe::Frame::_new_kittest();
+        let ctx = egui::Context::default();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("res/img_2.png");
+        let hover = egui::RawInput {
+            hovered_files: vec![egui::HoveredFile {
+                path: Some(path.clone()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let idle = ctx.run_ui(Default::default(), |ui| app.logic(ui.ctx(), &mut frame));
+        let hidden = ctx.run_ui(hover.clone(), |ui| app.logic(ui.ctx(), &mut frame));
+        assert_eq!(hidden.shapes.len(), idle.shapes.len());
+        let visible = ctx.run_ui(hover, |ui| MyEguiApp::draw_file_drop_overlay(ui.ctx()));
+        assert!(visible.shapes.len() > hidden.shapes.len());
+        assert!(app.state.is_empty());
+
+        let dropped = egui::RawInput {
+            dropped_files: vec![DroppedFile {
+                path: Some(path.clone()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let _ = ctx.run_ui(dropped, |ui| app.logic(ui.ctx(), &mut frame));
+        assert_eq!(app.state.len(), 1);
+        assert_eq!(
+            app.state.current_image().unwrap().path,
+            path.to_string_lossy()
+        );
     }
 }

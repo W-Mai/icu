@@ -3,7 +3,7 @@ pub use crate::converter::{
     OutputColorFormats as LvglColorFormat, OutputCompressedMethod as LvglCompression,
 };
 use clap::ValueEnum;
-use eframe::egui::{Color32, DroppedFile, Pos2, TextureHandle, Vec2};
+use eframe::egui::{Color32, Pos2, TextureHandle, Vec2};
 use icu_lib::endecoder::ImageInfo;
 use icu_lib::endecoder::utils::diff::ImageDiffResult;
 use icu_lib::midata::MiData;
@@ -1116,7 +1116,8 @@ pub struct ViewerState {
     pub focused_id: Option<WorkspaceId>,
     range_anchor: Option<WorkspaceId>,
     pub hovered_id: Option<WorkspaceId>,
-    pub dropped_files: Vec<DroppedFile>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) import_picker: super::import::native::ImportPicker,
     pub input_format: crate::converter::ImageFormatCategory,
     pub context: AppContext,
     pub diff_image1_id: Option<WorkspaceId>,
@@ -1162,7 +1163,7 @@ pub struct ViewerState {
     pub glyph_canvas_view: GlyphCanvasView,
     pub render_canvas_view: GlyphCanvasView,
     #[cfg(target_arch = "wasm32")]
-    pub pending_dropped: std::rc::Rc<std::cell::RefCell<Vec<DroppedFile>>>,
+    pub pending_dropped: std::rc::Rc<std::cell::RefCell<Vec<eframe::egui::DroppedFile>>>,
 }
 
 impl ViewerState {
@@ -2047,7 +2048,8 @@ impl Default for ViewerState {
             focused_id: None,
             range_anchor: None,
             hovered_id: None,
-            dropped_files: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            import_picker: Default::default(),
             input_format: crate::converter::ImageFormatCategory::Auto,
             context: AppContext::default(),
             diff_image1_id: None,

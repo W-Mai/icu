@@ -1,3 +1,4 @@
+use crate::image_viewer::import::ImportKind;
 use crate::image_viewer::model::{FrameSource, SidebarItem, ViewerState};
 use eframe::egui;
 use eframe::egui::Color32;
@@ -61,36 +62,7 @@ pub fn draw_left_panel(
                             p.subtext0,
                         );
                         if add_resp.clicked() {
-                            #[cfg(not(target_arch = "wasm32"))]
-                            {
-                                let files: Vec<eframe::egui::DroppedFile> = rfd::FileDialog::new()
-                                    .pick_files()
-                                    .unwrap_or_default()
-                                    .into_iter()
-                                    .map(|p| eframe::egui::DroppedFile {
-                                        path: Some(p),
-                                        ..Default::default()
-                                    })
-                                    .collect();
-                                if !files.is_empty() {
-                                    let new_items: Vec<SidebarItem> =
-                                        crate::image_viewer::utils::process_images_with_format(
-                                            &files,
-                                            state.input_format,
-                                        )
-                                        .into_iter()
-                                        .map(SidebarItem::Image)
-                                        .collect();
-                                    state.insert_and_select_first(new_items);
-                                }
-                            }
-                            #[cfg(target_arch = "wasm32")]
-                            {
-                                crate::image_viewer::utils::pick_files_web(
-                                    state.pending_dropped.clone(),
-                                    ui.ctx().clone(),
-                                );
-                            }
+                            state.request_import(ImportKind::Files, ui.ctx());
                         }
                         let folder_rect = egui::Rect::from_center_size(
                             egui::pos2(hdr_rect.right() - 48.0, btn_y),
@@ -121,27 +93,7 @@ pub fn draw_left_panel(
                             p.subtext0,
                         );
                         if folder_resp.clicked() {
-                            #[cfg(not(target_arch = "wasm32"))]
-                            if let Some(path) = rfd::FileDialog::new().pick_folder() {
-                                let files = [eframe::egui::DroppedFile {
-                                    path: Some(path),
-                                    ..Default::default()
-                                }];
-                                let new_items =
-                                    crate::image_viewer::utils::process_images_with_format(
-                                        &files,
-                                        state.input_format,
-                                    )
-                                    .into_iter()
-                                    .map(SidebarItem::Image)
-                                    .collect::<Vec<_>>();
-                                state.insert_and_select_first(new_items);
-                            }
-                            #[cfg(target_arch = "wasm32")]
-                            crate::image_viewer::utils::pick_directory_web(
-                                state.pending_dropped.clone(),
-                                ui.ctx().clone(),
-                            );
+                            state.request_import(ImportKind::Folder, ui.ctx());
                         }
                         let clr_rect = egui::Rect::from_center_size(
                             egui::pos2(hdr_rect.right() - 20.0, btn_y),

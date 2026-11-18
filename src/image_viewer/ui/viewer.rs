@@ -1,3 +1,4 @@
+use crate::image_viewer::import::ImportKind;
 use crate::image_viewer::model::{
     CanvasViewCommand, FontMode, FrameSource, GlyphCanvasView, ImageItem, SidebarItem, ViewerState,
 };
@@ -507,36 +508,7 @@ fn draw_rgba_canvas(ui: &mut egui::Ui, state: &mut ViewerState) {
         let text_pos = rect.center() - 0.5 * galley.size();
         ui.painter().galley(text_pos, galley, text_color);
         if click_response.clicked() {
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                let files: Vec<eframe::egui::DroppedFile> = rfd::FileDialog::new()
-                    .pick_files()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|p| eframe::egui::DroppedFile {
-                        path: Some(p),
-                        ..Default::default()
-                    })
-                    .collect();
-                if !files.is_empty() {
-                    let new_items: Vec<crate::image_viewer::model::SidebarItem> =
-                        crate::image_viewer::utils::process_images_with_format(
-                            &files,
-                            state.input_format,
-                        )
-                        .into_iter()
-                        .map(crate::image_viewer::model::SidebarItem::Image)
-                        .collect();
-                    state.insert_and_select_first(new_items);
-                }
-            }
-            #[cfg(target_arch = "wasm32")]
-            {
-                crate::image_viewer::utils::pick_files_web(
-                    state.pending_dropped.clone(),
-                    ui.ctx().clone(),
-                );
-            }
+            state.request_import(ImportKind::Files, ui.ctx());
         }
     }
     state.hovered_diff_pixel_from_plot = plot_hover;

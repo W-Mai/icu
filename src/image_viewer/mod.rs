@@ -2,6 +2,7 @@ use crate::image_viewer::app::MyEguiApp;
 use eframe::egui::DroppedFile;
 
 pub mod app;
+mod import;
 pub mod model;
 pub mod plotter;
 pub mod ui;
