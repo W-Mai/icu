@@ -128,8 +128,13 @@ fn indexed_atlases_use_their_palette_and_require_binary_alpha() {
                 let sprite = decode(&bytes).unwrap().unwrap();
                 assert_eq!(sprite.atlas.as_raw(), &[0, 0, 0, 0, 70, 30, 210, 255]);
                 assert_eq!(sprite.layers, template.layers);
+                let baked = lod::bake(&bytes, &[1, 2], &[]).unwrap();
+                let coarse = lod::preview(&baked, 2).unwrap();
+                assert_eq!(coarse.get_pixel(0, 0).0, [70, 30, 210, 255]);
+                assert_eq!(coarse.get_pixel(1, 0), coarse.get_pixel(0, 0));
             } else {
                 assert!(decode(&bytes).is_err());
+                assert!(lod::bake(&bytes, &[1, 2], &[]).is_err());
             }
         }
     }
@@ -155,4 +160,35 @@ fn rejects_invalid_mesh_dimensions_alpha_and_descriptor_ranges() {
     stack.spacing = 1.;
     stack.pivot = [-8388608., 0.];
     assert!(encode(&stack).is_err());
+}
+
+#[test]
+fn rebaking_changes_only_detail_levels_and_previews_clipped_blocks() {
+    let mut layer = RgbaImage::new(3, 1);
+    layer.put_pixel(0, 0, Rgba([255, 0, 0, 255]));
+    layer.put_pixel(1, 0, Rgba([0, 0, 255, 255]));
+    layer.put_pixel(2, 0, Rgba([0, 255, 0, 255]));
+    let base =
+        encode(&SpriteStack::from_layers(&[layer.clone(), RgbaImage::new(3, 1)]).unwrap()).unwrap();
+    let baked = lod::bake(&base, &[1, 2, 4], &[]).unwrap();
+    assert_eq!(lod::recipe(&baked).unwrap().steps, [1, 2, 4]);
+    let preview = lod::preview(&baked, 2).unwrap();
+    assert_eq!(preview.get_pixel(1, 0), layer.get_pixel(0, 0));
+    assert_eq!(preview.get_pixel(2, 0), layer.get_pixel(2, 0));
+    let chunks = |data: &[u8]| {
+        Reader::open(data)
+            .unwrap()
+            .chunks()
+            .filter(|c| c.chunk_type() != mirui_sprite_stack_format::lod::CHUNK_TYPE)
+            .map(|c| (c.chunk_type(), c.payload().to_vec()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(chunks(&base), chunks(&baked));
+    let revised = lod::bake(&baked, &[1, 3], &[]).unwrap();
+    assert_eq!(lod::recipe(&revised).unwrap().steps, [1, 3]);
+    assert_eq!(chunks(&revised), chunks(&base));
+    let removed = lod::bake(&revised, &[1], &[]).unwrap();
+    assert_eq!(lod::recipe(&removed).unwrap().steps, [1]);
+    assert_eq!(chunks(&removed), chunks(&base));
+    assert!(lod::bake(&base, &[1, 2], &[[1, 2]]).is_err());
 }

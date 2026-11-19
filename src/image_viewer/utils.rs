@@ -1185,8 +1185,7 @@ pub fn convert_image(
     if output_format == ImageFormat::MIRX
         && let Some(sprite) = image_item.sprite()
     {
-        return crate::sprite_stack::codec::encode(&sprite.stack)
-            .map(|data| (data, "mirx".to_owned()));
+        return sprite.encoded().map(|data| (data, "mirx".to_owned()));
     }
     if output_format == ImageFormat::APNG {
         return Err("APNG output requires an animated export target".to_string());

@@ -10,6 +10,8 @@ use std::sync::Arc;
 pub struct SpriteDocument {
     pub stack: SpriteStack,
     pub pixels: Vec<Color32>,
+    wire: Option<Arc<[u8]>>,
+    recipe: codec::lod::Recipe,
     source: Option<(Arc<ObjMesh>, u16)>,
 }
 
@@ -18,6 +20,7 @@ fn item(
     size: u32,
     stack: SpriteStack,
     source: Option<(Arc<ObjMesh>, u16)>,
+    wire: Option<(Arc<[u8]>, codec::lod::Recipe)>,
 ) -> ImageItem {
     let (width, height) = stack.atlas.dimensions();
     let info = ImageInfo {
@@ -32,6 +35,10 @@ fn item(
             "layer_spacing": stack.spacing,
         }),
     };
+    let (wire, recipe) = wire.map_or_else(
+        || (None, codec::lod::Recipe::default()),
+        |(bytes, recipe)| (Some(bytes), recipe),
+    );
     let pixels = color32_from_rgba(stack.atlas.chunks_exact(4));
     ImageItem {
         path,
@@ -42,6 +49,8 @@ fn item(
             stack,
             pixels,
             source,
+            wire,
+            recipe,
         })),
         midata: None,
         expanded: false,
@@ -63,9 +72,20 @@ pub fn open(path: &str, bytes: &[u8]) -> Result<Option<ImageItem>, String> {
             size,
             stack,
             Some((mesh, codec::DEFAULT_RESOLUTION)),
+            None,
         )))
     } else if bytes.starts_with(b"MIRX") {
-        Ok(codec::decode(bytes)?.map(|stack| item(path.to_owned(), size, stack, None)))
+        let Some(stack) = codec::decode(bytes)? else {
+            return Ok(None);
+        };
+        let recipe = codec::lod::recipe(bytes)?;
+        Ok(Some(item(
+            path.to_owned(),
+            size,
+            stack,
+            None,
+            Some((Arc::from(bytes), recipe)),
+        )))
     } else {
         Ok(None)
     }
@@ -87,6 +107,11 @@ pub struct SpritePreview {
     zoom: f32,
     extra_gap: f32,
     resolution: Option<u16>,
+    step: u16,
+    auto_step: bool,
+    uploaded_step: u16,
+    steps_text: Option<String>,
+    ramps_text: Option<String>,
     atlas_texture: Option<AtlasTextures>,
     error: Option<String>,
 }
@@ -100,6 +125,11 @@ impl Default for SpritePreview {
             zoom: 1.0,
             extra_gap: 3.0,
             resolution: None,
+            step: 1,
+            auto_step: false,
+            uploaded_step: 0,
+            steps_text: None,
+            ramps_text: None,
             atlas_texture: None,
             error: None,
         }
@@ -152,6 +182,7 @@ pub fn controls(ui: &mut egui::Ui, state: &mut ViewerState) {
             export_selected(state);
         }
     });
+    detail_controls(ui, state, &doc);
     if let Some(error) = &state.sprite_preview.error {
         ui.colored_label(ui.visuals().error_fg_color, error);
     }
@@ -160,19 +191,31 @@ pub fn controls(ui: &mut egui::Ui, state: &mut ViewerState) {
 fn reslice(state: &mut ViewerState, resolution: u16) -> Result<(), String> {
     let id = state.selected_id.ok_or("No selected sprite")?;
     let image = state.current_image().ok_or("No selected sprite")?;
-    let (mesh, _) = image
-        .sprite()
-        .and_then(|sprite| sprite.source.as_ref())
-        .ok_or("Missing OBJ source")?;
+    let doc = image.sprite().ok_or("Missing sprite")?;
+    let (mesh, _) = doc.source.as_ref().ok_or("Missing OBJ source")?;
     let stack = mesh.slice(resolution)?;
+    let wire = if doc.recipe.steps.len() > 1 {
+        let bytes = codec::lod::bake(
+            &codec::encode(&stack)?,
+            &doc.recipe.steps,
+            &doc.recipe.ramps,
+        )?;
+        let recipe = codec::lod::recipe(&bytes)?;
+        Some((Arc::from(bytes), recipe))
+    } else {
+        None
+    };
     let image = item(
         image.path.clone(),
         image.info.data_size,
         stack,
         Some((Arc::clone(mesh), resolution)),
+        wire,
     );
     let mut preview = std::mem::take(&mut state.sprite_preview);
     preview.atlas_texture = None;
+    preview.steps_text = None;
+    preview.ramps_text = None;
     state.replace_id(id, SidebarItem::Image(image));
     state.sprite_preview = preview;
     Ok(())
@@ -193,7 +236,7 @@ fn export_selected(state: &mut ViewerState) {
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("sprite");
-    let result = codec::encode(&doc.stack).and_then(|bytes| {
+    let result = doc.encoded().and_then(|bytes| {
         #[cfg(not(target_arch = "wasm32"))]
         {
             if let Some(path) = rfd::FileDialog::new()
@@ -235,17 +278,142 @@ impl Orbit {
     }
 }
 
+impl SpriteDocument {
+    pub(crate) fn encoded(&self) -> Result<Vec<u8>, String> {
+        self.wire
+            .as_ref()
+            .map_or_else(|| codec::encode(&self.stack), |bytes| Ok(bytes.to_vec()))
+    }
+}
+fn detail_controls(ui: &mut egui::Ui, state: &mut ViewerState, doc: &SpriteDocument) {
+    let view = &mut state.sprite_preview;
+    ui.horizontal_wrapped(|ui| {
+        if doc.recipe.steps.len() > 1 {
+            ui.label(t!("sprite_detail"));
+            if ui
+                .selectable_label(view.auto_step, t!("sprite_auto_level"))
+                .clicked()
+            {
+                view.auto_step = true;
+            }
+            for &step in &doc.recipe.steps {
+                if ui
+                    .selectable_label(!view.auto_step && view.step == step, step.to_string())
+                    .clicked()
+                {
+                    view.auto_step = false;
+                    view.step = step;
+                }
+            }
+        }
+    });
+    let mut apply = false;
+    ui.collapsing(t!("sprite_bake"), |ui| {
+        let steps = view.steps_text.get_or_insert_with(|| {
+            doc.recipe
+                .steps
+                .iter()
+                .map(u16::to_string)
+                .collect::<Vec<_>>()
+                .join(",")
+        });
+        let ramps = view.ramps_text.get_or_insert_with(|| {
+            doc.recipe
+                .ramps
+                .iter()
+                .map(|r| format!("{}-{}", r[0], r[1]))
+                .collect::<Vec<_>>()
+                .join(",")
+        });
+        ui.horizontal(|ui| {
+            ui.label(t!("sprite_steps"));
+            ui.text_edit_singleline(steps);
+        });
+        ui.horizontal(|ui| {
+            ui.label(t!("sprite_ramps"));
+            ui.text_edit_singleline(ramps);
+        });
+        apply = ui.button(t!("sprite_apply")).clicked();
+    });
+    if apply {
+        state.sprite_preview.error = apply_detail(state).err();
+    }
+}
+fn apply_detail(state: &mut ViewerState) -> Result<(), String> {
+    let view = &state.sprite_preview;
+    let steps = view
+        .steps_text
+        .as_deref()
+        .unwrap_or("1")
+        .split(',')
+        .map(|s| {
+            s.trim()
+                .parse::<u16>()
+                .map_err(|_| "invalid detail step".to_string())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let ramps = codec::lod::parse_ramps(view.ramps_text.as_deref().unwrap_or(""))?;
+    let id = state.selected_id.ok_or("No selected sprite")?;
+    let image = state.current_image().ok_or("No selected sprite")?;
+    let doc = image.sprite().ok_or("No selected sprite")?;
+    let baked = if let Some(bytes) = &doc.wire {
+        codec::lod::bake(bytes, &steps, &ramps)?
+    } else {
+        codec::lod::bake(&codec::encode(&doc.stack)?, &steps, &ramps)?
+    };
+    let recipe = codec::lod::recipe(&baked)?;
+    let stack = codec::decode(&baked)?.ok_or("missing sprite")?;
+    let image = item(
+        image.path.clone(),
+        image.info.data_size,
+        stack,
+        doc.source.clone(),
+        Some((Arc::from(baked), recipe)),
+    );
+    let mut view = std::mem::take(&mut state.sprite_preview);
+    if !steps.contains(&view.step) {
+        view.step = 1;
+    }
+    view.atlas_texture = None;
+    state.replace_id(id, SidebarItem::Image(image));
+    state.sprite_preview = view;
+    Ok(())
+}
 impl SpritePreview {
     pub fn atlas(&self) -> bool {
         self.mode == Mode::Atlas
     }
 
+    fn texture(
+        &mut self,
+        ctx: &egui::Context,
+        doc: &SpriteDocument,
+        step: u16,
+    ) -> Result<&AtlasTextures, String> {
+        if self.uploaded_step != step || self.atlas_texture.is_none() {
+            let tex = if step == 1 {
+                AtlasTextures::upload(ctx, doc)
+            } else {
+                let bytes = doc.wire.as_ref().ok_or("missing detail level")?;
+                let atlas = codec::lod::preview(bytes, step)?;
+                let pixels = color32_from_rgba(atlas.chunks_exact(4));
+                AtlasTextures::upload_pixels(ctx, atlas.dimensions(), &pixels)
+            };
+            self.atlas_texture = Some(tex);
+            self.uploaded_step = step;
+        }
+        Ok(self.atlas_texture.as_ref().unwrap())
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui, doc: &SpriteDocument) {
         if self.mode == Mode::Atlas {
-            let atlas = self
-                .atlas_texture
-                .get_or_insert_with(|| AtlasTextures::upload(ui.ctx(), doc));
-            atlas.show_flat(ui);
+            let step = if self.auto_step { 1 } else { self.step };
+            match self.texture(ui.ctx(), doc, step) {
+                Ok(atlas) => atlas.show_flat(ui),
+                Err(error) => {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                }
+            }
             return;
         }
         let (response, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::drag());
@@ -270,19 +438,36 @@ impl SpritePreview {
             paint_mesh(&painter, rect, self.zoom, &orbit, mesh);
             return;
         }
-        let texture = self
-            .atlas_texture
-            .get_or_insert_with(|| AtlasTextures::upload(ui.ctx(), doc));
         let extra = if self.mode == Mode::Exploded {
             self.extra_gap
         } else {
-            0.0
+            0.
+        };
+        let scale = fit_scale(&doc.stack, &orbit, rect, self.zoom, extra);
+        let step = if self.auto_step {
+            let projected = scale * ui.ctx().pixels_per_point();
+            doc.recipe
+                .steps
+                .iter()
+                .rev()
+                .copied()
+                .find(|&step| projected * f32::from(step) <= 1.)
+                .unwrap_or(1)
+        } else {
+            self.step
+        };
+        let texture = match self.texture(ui.ctx(), doc, step) {
+            Ok(texture) => texture,
+            Err(error) => {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+                return;
+            }
         };
         let mesh = project_layers(
             &doc.stack,
             &orbit,
             rect,
-            self.zoom,
+            scale,
             extra,
             texture.tiles[0].id(),
         );
@@ -309,7 +494,9 @@ struct AtlasTextures {
 
 impl AtlasTextures {
     fn upload(ctx: &egui::Context, doc: &SpriteDocument) -> Self {
-        let (width, height) = doc.stack.atlas.dimensions();
+        Self::upload_pixels(ctx, doc.stack.atlas.dimensions(), &doc.pixels)
+    }
+    fn upload_pixels(ctx: &egui::Context, (width, height): (u32, u32), source: &[Color32]) -> Self {
         let size = [width as usize, height as usize];
         let side = ctx.input(|i| i.max_texture_side).max(1);
         let mut tiles = Vec::new();
@@ -320,7 +507,7 @@ impl AtlasTextures {
                 let mut pixels = Vec::with_capacity(w * h);
                 for row in y..y + h {
                     let offset = row * size[0] + x;
-                    pixels.extend_from_slice(&doc.pixels[offset..offset + w]);
+                    pixels.extend_from_slice(&source[offset..offset + w]);
                 }
                 let image = egui::ColorImage::new([w, h], pixels);
                 tiles.push(ctx.load_texture("sprite atlas", image, egui::TextureOptions::NEAREST));
@@ -404,11 +591,17 @@ impl AtlasTextures {
     }
 }
 
+fn fit_scale(stack: &SpriteStack, orbit: &Orbit, rect: egui::Rect, zoom: f32, extra: f32) -> f32 {
+    let [w, h] = stack.canvas.map(f32::from);
+    let top = stack.layers.len().saturating_sub(1) as f32 * (stack.spacing as f32 + extra);
+    let span = orbit.x.abs() * w + orbit.z.abs() * h + orbit.y.abs() * top;
+    zoom * 0.85 * (rect.width() / span.x.max(1.)).min(rect.height() / span.y.max(1.))
+}
 fn project_layers(
     stack: &SpriteStack,
     orbit: &Orbit,
     rect: egui::Rect,
-    zoom: f32,
+    scale: f32,
     extra: f32,
     tex: egui::TextureId,
 ) -> Option<egui::Mesh> {
@@ -417,8 +610,6 @@ fn project_layers(
     let layer_step = stack.spacing as f32 + extra;
     let top = stack.layers.len().saturating_sub(1) as f32 * layer_step;
     let center = orbit.project(w * 0.5 - px, top * 0.5, h * 0.5 - pz);
-    let span = orbit.x.abs() * w + orbit.z.abs() * h + orbit.y.abs() * top;
-    let scale = zoom * 0.85 * (rect.width() / span.x.max(1.0)).min(rect.height() / span.y.max(1.0));
     let origin = rect.center() - center * scale;
     let (aw, ah) = stack.atlas.dimensions();
     let mut mesh = egui::Mesh::with_texture(tex);
@@ -601,7 +792,7 @@ mod tests {
                 &doc,
                 &Orbit::new(yaw, pitch),
                 viewport,
-                1.0,
+                fit_scale(&doc, &Orbit::new(yaw, pitch), viewport, 1.0, gap),
                 gap,
                 egui::TextureId::Managed(1),
             )
@@ -641,7 +832,11 @@ mod tests {
         assert_eq!(state.len(), 2, "numbered sprites retain their model data");
         let selected = state.selected_id;
         state.sprite_preview.mode = Mode::Exploded;
+        state.sprite_preview.steps_text = Some("1,2,4".into());
+        apply_detail(&mut state).unwrap();
+        state.sprite_preview.step = 2;
         reslice(&mut state, 8).unwrap();
+        assert_eq!(state.sprite_preview.step, 2);
         assert_eq!(state.selected_id, selected);
         assert!(matches!(state.sprite_preview.mode, Mode::Exploded));
         let image = state.current_image().unwrap();
@@ -654,6 +849,7 @@ mod tests {
         let (encoded, _) = convert_image(image, &params).unwrap();
         let reopened = open("wing.mirx", &encoded).unwrap().unwrap();
         assert_eq!(reopened.sprite().unwrap().stack, doc.stack);
+        assert_eq!(reopened.sprite().unwrap().recipe.steps, [1, 2, 4]);
         assert!(reopened.sprite().unwrap().source.is_none());
     }
 
@@ -666,7 +862,7 @@ mod tests {
             spacing: 1.0,
             layers: vec![Region::new(2046, 0, 4, 2).unwrap()],
         };
-        let image = item("long.mirx".into(), 0, stack, None);
+        let image = item("long.mirx".into(), 0, stack, None, None);
         let doc = image.sprite().unwrap();
         let ctx = egui::Context::default();
         let mut ids = Vec::new();
@@ -706,8 +902,33 @@ mod tests {
     }
 
     #[test]
+    fn selecting_and_orbiting_a_baked_level_keep_original_export_and_geometry() {
+        let base = codec::encode(&layers()).unwrap();
+        let baked = codec::lod::bake(&base, &[1, 2], &[]).unwrap();
+        let item = open("levels.mirx", &baked).unwrap().unwrap();
+        let doc = item.sprite().unwrap();
+        let mut view = SpritePreview {
+            step: 2,
+            mode: Mode::Exploded,
+            ..Default::default()
+        };
+        let ctx = egui::Context::default();
+        let draw = |view: &mut SpritePreview| {
+            let _ = ctx.run_ui(egui::RawInput::default(), |ui| view.show(ui, doc));
+        };
+        draw(&mut view);
+        let id = view.atlas_texture.as_ref().unwrap().tiles[0].id();
+        view.yaw += 17.;
+        draw(&mut view);
+        assert_eq!(view.atlas_texture.as_ref().unwrap().tiles[0].id(), id);
+        assert_eq!(doc.encoded().unwrap(), baked);
+        assert_eq!(doc.recipe.steps, [1, 2]);
+        assert_eq!(doc.stack.layers, layers().layers);
+    }
+
+    #[test]
     fn egui_canvas_orbits_while_reusing_the_atlas_upload() {
-        let doc = item("sample.mirx".into(), 0, layers(), None);
+        let doc = item("sample.mirx".into(), 0, layers(), None, None);
         let doc = doc.sprite().unwrap();
         let mut view = SpritePreview::default();
         let ctx = egui::Context::default();

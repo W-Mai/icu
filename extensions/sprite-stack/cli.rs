@@ -54,3 +54,14 @@ pub(crate) fn encode_layers(files: &[String]) -> Result<Vec<u8>, Box<dyn std::er
     }
     Ok(codec::encode(&SpriteStack::from_layers(&layers)?)?)
 }
+
+pub(crate) fn read_model_document(path: &Path) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(MAX_INPUT_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_INPUT_BYTES {
+        return Err("sprite input exceeds 64 MiB".into());
+    }
+    Ok(bytes)
+}

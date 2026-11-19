@@ -84,6 +84,14 @@ pub(crate) enum SubCommands {
         #[arg(long, value_parser = clap::value_parser!(u16).range(1..=i64::from(crate::sprite_stack::codec::MAX_RESOLUTION)))]
         resolution: Option<u16>,
 
+        /// Bake sprite detail levels from the original slices, e.g. 1,2,4.
+        #[arg(long, value_delimiter = ',')]
+        lod: Vec<u16>,
+
+        /// Ordered palette ramps for material reduction, e.g. 1-16,17-32. The default uses dominant colors.
+        #[arg(long, requires = "lod")]
+        material_ramps: Option<String>,
+
         /// stride of the output image
         #[arg(short = 'S', long, default_value = "1")]
         output_stride_align: u32,

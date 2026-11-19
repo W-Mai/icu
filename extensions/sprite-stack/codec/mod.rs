@@ -8,6 +8,7 @@ use mirx::image::{AtlasMap, ColorFormat, ImageAsset, Region, SampleLayout};
 use mirx::reader::{PayloadLimits, ReadOptions};
 use mirx::{Document, Reader};
 
+pub mod lod;
 mod mesh;
 pub use mesh::ObjMesh;
 
@@ -200,18 +201,11 @@ pub fn decode(bytes: &[u8]) -> Result<Option<SpriteStack>, String> {
         &ReadOptions::new().with_payload_limits(PayloadLimits::HOST),
     )
     .map_err(|e| format!("invalid MIRX document: {e:?}"))?;
-    let descriptor = match StackDescriptor::from_reader(&reader) {
-        Ok(descriptor) => descriptor,
+    let (descriptor, image) = match StackDescriptor::from_reader_with_atlas(&reader) {
+        Ok(pair) => pair,
         Err(StackError::MissingDescriptor) => return Ok(None),
         Err(error) => return Err(error.to_string()),
     };
-    let image = reader
-        .primary()
-        .map_err(|e| format!("invalid primary: {e:?}"))?
-        .ok_or("missing sprite atlas")?
-        .image()
-        .map_err(|e| format!("invalid sprite image: {e:?}"))?
-        .ok_or("sprite primary must be an IMAGE")?;
     let surface = image.surface();
     let layout = surface.sample_layout();
     if layout != SampleLayout::RGBA8888 && !layout.is_indexed() {

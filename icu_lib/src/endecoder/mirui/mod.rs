@@ -185,6 +185,16 @@ fn mirx_pixels_to_rgba(
     RgbaImage::from_vec(width, height, out)
 }
 
+/// Reads a packed I1, I2, I4 or I8 sample without converting its palette index.
+pub fn palette_index(row: &[u8], x: usize, bits: usize) -> Option<u8> {
+    if !matches!(bits, 1 | 2 | 4 | 8) {
+        return None;
+    }
+    let bit = x.checked_mul(bits)?;
+    let shift = 8 - bits - bit % 8;
+    Some((row.get(bit / 8)? >> shift) & (0xff >> (8 - bits)))
+}
+
 fn surface_to_rgba(surface: mirx::image::SurfaceView<'_>) -> Option<RgbaImage> {
     let descriptor = surface.surface();
     let format = descriptor.sample_layout().color_format()?;
@@ -201,9 +211,7 @@ fn surface_to_rgba(surface: mirx::image::SurfaceView<'_>) -> Option<RgbaImage> {
         for y in 0..height {
             let row = plane.row(y as u32).ok().flatten()?;
             for x in 0..width {
-                let bit = x.checked_mul(bits)?;
-                let shift = 8usize.checked_sub(bits + bit % 8)?;
-                let index = usize::from((row[bit / 8] >> shift) & (0xff >> (8 - bits)));
+                let index = usize::from(palette_index(row, x, bits)?);
                 let color = palette.get(index)?;
                 rgba[(y * width + x) * 4..(y * width + x + 1) * 4]
                     .copy_from_slice(&[color.r, color.g, color.b, color.a]);
@@ -380,7 +388,15 @@ fn encode_fonts(fonts: &[mirx::font::Font]) -> Vec<u8> {
         .unwrap_or_default()
 }
 
-fn decode_coded_image(image: mirx::image::EncodedImageView<'_>) -> Option<RgbaImage> {
+/// Borrows raw samples, decoding a bounded coded image only for the duration of the callback.
+pub fn with_image_surface<T>(
+    image: mirx::image::ImageRef<'_>,
+    read: impl FnOnce(mirx::image::SurfaceView<'_>) -> Option<T>,
+) -> Option<T> {
+    let image = match image {
+        mirx::image::ImageRef::Raw(surface) => return read(surface),
+        mirx::image::ImageRef::Encoded(encoded) => encoded,
+    };
     let limits = mirx::reader::PayloadLimits::HOST;
     if image.group_count() > limits.max_raster_groups() as usize {
         return None;
@@ -399,15 +415,12 @@ fn decode_coded_image(image: mirx::image::EncodedImageView<'_>) -> Option<RgbaIm
     let mut output = vec![0; output_len];
     let mut workspace = vec![0; workspace_len];
     let surface = plan.decode_into(&mut output, &mut workspace).ok()?;
-    surface_to_rgba(surface)
+    read(surface)
 }
 
 /// Converts a parsed raw or encoded MIRX image into RGBA pixels.
 pub fn decode_image(image: mirx::image::ImageRef<'_>) -> Option<RgbaImage> {
-    match image {
-        mirx::image::ImageRef::Raw(surface) => surface_to_rgba(surface),
-        mirx::image::ImageRef::Encoded(encoded) => decode_coded_image(encoded),
-    }
+    with_image_surface(image, surface_to_rgba)
 }
 
 fn coding_label(id: mirx::coding::CodingId) -> String {

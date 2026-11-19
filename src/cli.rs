@@ -63,6 +63,8 @@ pub fn process() -> Result<(), Box<dyn std::error::Error>> {
             output_stride_align,
             layers,
             resolution,
+            lod,
+            material_ramps,
             output_color_format,
             output_compressed_method,
             mirx_coding,
@@ -87,7 +89,9 @@ pub fn process() -> Result<(), Box<dyn std::error::Error>> {
                 .map(|path| Path::new(path).to_path_buf());
 
             use crate::sprite_stack::cli as sprites;
-            if (*layers || resolution.is_some()) && *output_format != ImageFormats::MIRX {
+            if (*layers || resolution.is_some() || !lod.is_empty())
+                && *output_format != ImageFormats::MIRX
+            {
                 return Err("sprite conversion requires -F mirx".into());
             }
             if *layers
@@ -104,6 +108,22 @@ pub fn process() -> Result<(), Box<dyn std::error::Error>> {
             {
                 return Err("--resolution requires OBJ inputs".into());
             }
+            if !lod.is_empty()
+                && !*layers
+                && !input_files.iter().all(|file| {
+                    let path = Path::new(file);
+                    path.is_file()
+                        && (sprites::has_extension(path, "obj")
+                            || sprites::has_extension(path, "mirx"))
+                })
+            {
+                return Err(
+                    "--lod requires a sprite MIRX, OBJ, or PNG slices with --layers".into(),
+                );
+            }
+            let ramps = crate::sprite_stack::codec::lod::parse_ramps(
+                material_ramps.as_deref().unwrap_or(""),
+            )?;
             let mut first_error = None;
             let file_or_folder = if input_folder.is_some() {
                 "folder"
@@ -167,6 +187,7 @@ pub fn process() -> Result<(), Box<dyn std::error::Error>> {
                 if should_convert {
                     if let Err(e) = (|| -> Result<(), Box<dyn std::error::Error>> {
                         let sprite = *layers
+                            || !lod.is_empty()
                             || (*output_format == ImageFormats::MIRX
                                 && sprites::has_extension(file_path, "obj"));
                         let data = if sprite {
@@ -178,10 +199,17 @@ pub fn process() -> Result<(), Box<dyn std::error::Error>> {
                             {
                                 return Err("sprite conversion uses an automatically detected source and a raw MIRX atlas with the original layer colors".into());
                             }
-                            if *layers {
+                            let base = if *layers {
                                 sprites::encode_layers(input_files)?
+                            } else if sprites::has_extension(file_path, "mirx") {
+                                sprites::read_model_document(file_path)?
                             } else {
                                 sprites::encode_model(file_path, *resolution)?
+                            };
+                            if lod.is_empty() {
+                                base
+                            } else {
+                                crate::sprite_stack::codec::lod::bake(&base, lod, &ramps)?
                             }
                         } else {
                             let params = EncoderParams::new()

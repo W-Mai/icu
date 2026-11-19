@@ -232,14 +232,17 @@ The ICU application includes the [sprite-stack extension](extensions/sprite-stac
 Open an OBJ to inspect its shape and adjust the slice resolution. Open the exported MIRX to rotate the layered model, spread the layers apart, or inspect the underlying image atlas.
 
 ```shell
-icu convert car.obj -F mirx --resolution 48
+icu convert car.obj -F mirx --resolution 48 --lod 1,2,4
 icu convert base.png body.png roof.png -F mirx --layers
+icu convert jet.mirx -F mirx -O baked --lod 1,2 --material-ramps 1-16,17-32,33-48,49-64
 icu show car.mirx
 ```
 
 Model resolution sets the number of cells on the longest axis (1–128, default 32). The importer accepts polygonal OBJ geometry with optional RGB vertex colors in the range 0–1. Uncolored vertices use neutral gray. MTL materials and texture maps are not baked. Closed components have a filled interior and open surfaces retain their shell.
 
 With `--layers`, the first PNG supplies the output name. Use `-O` to select its directory and `-r` to replace an existing file. Multiple images supplied without `--layers` each produce their own output. PNG slices share one canvas and use fully opaque or fully transparent pixels. A transparent layer retains its height. The viewer accepts RGBA8888 and indexed MIRX atlases with binary transparency. The optional sprite descriptor stores the ordered layer rectangles, pivot and spacing.
+
+`--lod 1,2,4` stores additional sparse slices at the requested sampling steps. Each step samples the original layers. By default the most frequent opaque color wins each block, resolving ties in scan order. Indexed materials can specify ordered palette intervals with `--material-ramps`. Baking an existing sprite preserves its image, palette and metadata. In `icu show`, select a level or enable automatic selection by projected pixel size to compare the stack or exploded view, or edit the steps and material ramps under **Bake detail levels** before exporting.
 
 The viewer is implemented with `egui`/`eframe` and runs as a native application or in a browser. It supports drag-and-drop and file selection, raster and animated-image preview, image diffing, MIRX scene inspection, indexed-image inspection, font atlas and glyph-grid views, glyph outline inspection, and font comparison.
 
