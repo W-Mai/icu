@@ -4,7 +4,7 @@
 
 - Keep the viewer responsive to file drops while the native import dialog is open.
 
-- Slice polygonal OBJ models or pack ordered PNG layers into MIRX sprite atlases with `icu sprite-stack`.
+- Slice polygonal OBJ models with `icu convert -F mirx`. Use `--layers` to combine ordered PNG slices into one MIRX sprite.
 - Preview sprite atlases with indexed MIRX palettes.
 - Inspect the original mesh, rotate the sliced model, vary the exploded-view spacing and export the sprite from the viewer.
 

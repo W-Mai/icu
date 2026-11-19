@@ -39,7 +39,7 @@ pub(crate) enum SubCommands {
         input_format: ImageFormatCategory,
     },
 
-    /// Show an image file
+    /// Open images or layered models in the viewer
     Show {
         /// an image file to show
         #[arg(value_hint = clap::ValueHint::FilePath)]
@@ -50,7 +50,7 @@ pub(crate) enum SubCommands {
         input_format: ImageFormatCategory,
     },
 
-    /// Convert image files to any other image format including LVGL image formats.
+    /// Convert images between formats or slice OBJ models into MIRX sprites.
     Convert {
         /// input files
         #[arg(required = true, value_hint = clap::ValueHint::FilePath)]
@@ -75,6 +75,14 @@ pub(crate) enum SubCommands {
         /// output image formats
         #[arg(short = 'F', long, value_enum)]
         output_format: ImageFormats,
+
+        /// Combine the listed PNG files into one bottom-to-top MIRX sprite.
+        #[arg(long, conflicts_with = "resolution")]
+        layers: bool,
+
+        /// Number of cells on the longest axis when slicing an OBJ into a MIRX sprite.
+        #[arg(long, value_parser = clap::value_parser!(u16).range(1..=i64::from(crate::sprite_stack::codec::MAX_RESOLUTION)))]
+        resolution: Option<u16>,
 
         /// stride of the output image
         #[arg(short = 'S', long, default_value = "1")]
@@ -128,20 +136,6 @@ pub(crate) enum SubCommands {
 
     /// Encode an animated GIF, APNG, or WebP as a MIRX FRAMES timeline
     EncodeFrames(EncodeFramesArgs),
-
-    /// Slice a Wavefront OBJ or pack PNG layers in bottom-to-top order.
-    SpriteStack {
-        #[arg(required = true, num_args = 1.., value_hint = clap::ValueHint::FilePath)]
-        inputs: Vec<std::path::PathBuf>,
-
-        /// Destination MIRX file, which must not already exist.
-        #[arg(short = 'O', long, value_hint = clap::ValueHint::FilePath)]
-        out: std::path::PathBuf,
-
-        /// Number of cells on the model's longest axis (OBJ input only).
-        #[arg(long)]
-        resolution: Option<u16>,
-    },
 
     /// Bake a TTF/OTF font into a mirx FONT chunk (SDF or grayscale atlas)
     BakeFont {
@@ -503,7 +497,6 @@ pub fn parse_args() -> Args {
                 }
             }
             SubCommands::EncodeFrames(_)
-            | SubCommands::SpriteStack { .. }
             | SubCommands::BakeFont { .. }
             | SubCommands::MergeFonts { .. } => {}
         }
@@ -518,6 +511,31 @@ pub fn parse_args() -> Args {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layer_packing_is_explicit_and_excludes_model_resolution() {
+        for (options, expected) in [(&[][..], false), (&["--layers"][..], true)] {
+            let args = ["icu", "convert", "a.png", "b.png", "-F", "mirx"];
+            let parsed =
+                Args::try_parse_from(args.into_iter().chain(options.iter().copied())).unwrap();
+            assert!(
+                matches!(parsed.commands, Some(SubCommands::Convert { layers, .. }) if layers == expected)
+            );
+        }
+        assert!(
+            Args::try_parse_from([
+                "icu",
+                "convert",
+                "a.png",
+                "-F",
+                "mirx",
+                "--layers",
+                "--resolution",
+                "32"
+            ])
+            .is_err()
+        );
+    }
 
     #[test]
     fn parses_mirx_frame_options() {

@@ -61,6 +61,8 @@ pub fn process() -> Result<(), Box<dyn std::error::Error>> {
             output_category,
             output_format,
             output_stride_align,
+            layers,
+            resolution,
             output_color_format,
             output_compressed_method,
             mirx_coding,
@@ -84,6 +86,25 @@ pub fn process() -> Result<(), Box<dyn std::error::Error>> {
                 .filter(|&path| input_files.len() == 1 && Path::new(path).is_dir())
                 .map(|path| Path::new(path).to_path_buf());
 
+            use crate::sprite_stack::cli as sprites;
+            if (*layers || resolution.is_some()) && *output_format != ImageFormats::MIRX {
+                return Err("sprite conversion requires -F mirx".into());
+            }
+            if *layers
+                && !input_files.iter().all(|file| {
+                    Path::new(file).is_file() && sprites::has_extension(Path::new(file), "png")
+                })
+            {
+                return Err("--layers requires an ordered list of PNG files".into());
+            }
+            if resolution.is_some()
+                && !input_files.iter().all(|file| {
+                    Path::new(file).is_file() && sprites::has_extension(Path::new(file), "obj")
+                })
+            {
+                return Err("--resolution requires OBJ inputs".into());
+            }
+            let mut first_error = None;
             let file_or_folder = if input_folder.is_some() {
                 "folder"
             } else {
@@ -93,16 +114,33 @@ pub fn process() -> Result<(), Box<dyn std::error::Error>> {
             log::info!("Start converting {file_or_folder}");
             log::info!("");
 
-            deal_input_file_paths(input_files, &input_folder, |file_path| {
+            // A layer group has one destination, named after its bottom layer.
+            let outputs = if *layers {
+                &input_files[..1]
+            } else {
+                input_files
+            };
+            deal_input_file_paths(outputs, &input_folder, |file_path| {
                 let file_path = Path::new(&file_path);
 
                 // calculate converting time
                 let start_time = std::time::Instant::now();
 
-                let output_file_path =
-                    deal_path_without_extension(file_path, &input_folder, output_folder.clone())
-                        .unwrap_or_default()
-                        .with_extension(output_format.get_file_extension());
+                let output_file_path = match deal_path_without_extension(
+                    file_path,
+                    &input_folder,
+                    output_folder.clone(),
+                ) {
+                    Ok(path) => path.with_extension(output_format.get_file_extension()),
+                    Err(error) => {
+                        log::error!(
+                            "Cannot determine output for {}: {error}",
+                            file_path.display()
+                        );
+                        first_error.get_or_insert(error);
+                        return std::ops::ControlFlow::Continue(());
+                    }
+                };
 
                 let output_file_exists = output_file_path.exists();
                 let should_convert = !output_file_exists || *override_output || *stdout;
@@ -116,6 +154,9 @@ pub fn process() -> Result<(), Box<dyn std::error::Error>> {
                         );
                     }
                 } else {
+                    first_error.get_or_insert_with(|| {
+                        format!("output file already exists: {}", output_file_path.display()).into()
+                    });
                     log::error!(
                         "Can't convert <{}> to <{}>, output file already exists",
                         file_path.to_string_lossy(),
@@ -125,82 +166,110 @@ pub fn process() -> Result<(), Box<dyn std::error::Error>> {
 
                 if should_convert {
                     if let Err(e) = (|| -> Result<(), Box<dyn std::error::Error>> {
-                        let params = EncoderParams::new()
-                            .with_stride_align(*output_stride_align)
-                            .with_dither(*dither)
-                            .with_color_format(
-                                (*output_color_format).map(|f| f.into()).unwrap_or_default(),
-                            )
-                            .with_compress(
-                                (*output_compressed_method)
-                                    .map(|t| t.into())
-                                    .unwrap_or_default(),
-                            )
-                            .with_mirx_coding((*mirx_coding).into_coding(*mirx_quality))
-                            .with_lvgl_version((*lvgl_version).into())
-                            .with_png_color_mode(match png_mode.unwrap_or(PngMode::Rgba) {
-                                PngMode::Rgba => icu_lib::PngColorMode::Rgba,
-                                PngMode::Rgb => icu_lib::PngColorMode::Rgb,
-                                PngMode::Preserve => icu_lib::PngColorMode::Preserve,
-                                PngMode::Indexed1 => icu_lib::PngColorMode::Indexed(1),
-                                PngMode::Indexed2 => icu_lib::PngColorMode::Indexed(2),
-                                PngMode::Indexed4 => icu_lib::PngColorMode::Indexed(4),
-                                PngMode::Indexed8 => icu_lib::PngColorMode::Indexed(8),
-                            })
-                            .with_png_compression(
-                                match png_compression.unwrap_or(PngCompressionMode::Balanced) {
-                                    PngCompressionMode::Fast => icu_lib::PngCompression::Fast,
-                                    PngCompressionMode::Balanced => {
-                                        icu_lib::PngCompression::Balanced
-                                    }
-                                    PngCompressionMode::Best => icu_lib::PngCompression::Best,
-                                },
-                            )
-                            .with_jpeg_quality(quality.unwrap_or(85))
-                            .with_jpeg_background(background.unwrap_or([255, 255, 255]));
-
-                        let data = fs::read(file_path)?;
-                        let ed = output_format.get_endecoder();
-                        let mid = decode_with(data, *input_format)?;
-                        let preserve_indexed_png = output_format == &ImageFormats::PNG
-                            && matches!(png_mode, Some(PngMode::Preserve));
-                        let preserve_indexed_mirx = output_format == &ImageFormats::MIRX
-                            && matches!(
-                                output_color_format,
-                                Some(
-                                    crate::converter::OutputColorFormats::I1
-                                        | crate::converter::OutputColorFormats::I2
-                                        | crate::converter::OutputColorFormats::I4
-                                        | crate::converter::OutputColorFormats::I8
-                                )
-                            );
-                        let mid = if output_format != &ImageFormats::LVGL
-                            && !preserve_indexed_png
-                            && !preserve_indexed_mirx
-                        {
-                            match mid {
-                                MiData::INDEXED(indexed) => MiData::RGBA(indexed.rgba),
-                                mid => mid,
+                        let sprite = *layers
+                            || (*output_format == ImageFormats::MIRX
+                                && sprites::has_extension(file_path, "obj"));
+                        let data = if sprite {
+                            if *input_format != ImageFormatCategory::Auto
+                                || output_color_format.is_some()
+                                || dither.is_some()
+                                || *mirx_coding != crate::arguments::MirxCodingMode::Raw
+                                || *output_stride_align != 1
+                            {
+                                return Err("sprite conversion uses an automatically detected source and a raw MIRX atlas with the original layer colors".into());
+                            }
+                            if *layers {
+                                sprites::encode_layers(input_files)?
+                            } else {
+                                sprites::encode_model(file_path, *resolution)?
                             }
                         } else {
-                            mid
+                            let params = EncoderParams::new()
+                                .with_stride_align(*output_stride_align)
+                                .with_dither(*dither)
+                                .with_color_format(
+                                    (*output_color_format).map(|f| f.into()).unwrap_or_default(),
+                                )
+                                .with_compress(
+                                    (*output_compressed_method)
+                                        .map(|t| t.into())
+                                        .unwrap_or_default(),
+                                )
+                                .with_mirx_coding((*mirx_coding).into_coding(*mirx_quality))
+                                .with_lvgl_version((*lvgl_version).into())
+                                .with_png_color_mode(match png_mode.unwrap_or(PngMode::Rgba) {
+                                    PngMode::Rgba => icu_lib::PngColorMode::Rgba,
+                                    PngMode::Rgb => icu_lib::PngColorMode::Rgb,
+                                    PngMode::Preserve => icu_lib::PngColorMode::Preserve,
+                                    PngMode::Indexed1 => icu_lib::PngColorMode::Indexed(1),
+                                    PngMode::Indexed2 => icu_lib::PngColorMode::Indexed(2),
+                                    PngMode::Indexed4 => icu_lib::PngColorMode::Indexed(4),
+                                    PngMode::Indexed8 => icu_lib::PngColorMode::Indexed(8),
+                                })
+                                .with_png_compression(
+                                    match png_compression.unwrap_or(PngCompressionMode::Balanced) {
+                                        PngCompressionMode::Fast => icu_lib::PngCompression::Fast,
+                                        PngCompressionMode::Balanced => {
+                                            icu_lib::PngCompression::Balanced
+                                        }
+                                        PngCompressionMode::Best => icu_lib::PngCompression::Best,
+                                    },
+                                )
+                                .with_jpeg_quality(quality.unwrap_or(85))
+                                .with_jpeg_background(background.unwrap_or([255, 255, 255]));
+
+                            let data = fs::read(file_path)?;
+                            let ed = output_format.get_endecoder();
+                            let mid = decode_with(data, *input_format)?;
+                            let preserve_indexed_png = output_format == &ImageFormats::PNG
+                                && matches!(png_mode, Some(PngMode::Preserve));
+                            let preserve_indexed_mirx = output_format == &ImageFormats::MIRX
+                                && matches!(
+                                    output_color_format,
+                                    Some(
+                                        crate::converter::OutputColorFormats::I1
+                                            | crate::converter::OutputColorFormats::I2
+                                            | crate::converter::OutputColorFormats::I4
+                                            | crate::converter::OutputColorFormats::I8
+                                    )
+                                );
+                            let mid = if output_format != &ImageFormats::LVGL
+                                && !preserve_indexed_png
+                                && !preserve_indexed_mirx
+                            {
+                                match mid {
+                                    MiData::INDEXED(indexed) => MiData::RGBA(indexed.rgba),
+                                    mid => mid,
+                                }
+                            } else {
+                                mid
+                            };
+                            if preserve_indexed_png && !matches!(mid, MiData::INDEXED(_)) {
+                                return Err("--png-mode preserve requires indexed input".into());
+                            }
+                            let data = mid.encode_into(ed, params);
+                            if data.is_empty() {
+                                return Err(
+                                    "the selected output profile cannot encode this input".into()
+                                );
+                            }
+
+                            data
                         };
-                        if preserve_indexed_png && !matches!(mid, MiData::INDEXED(_)) {
-                            return Err("--png-mode preserve requires indexed input".into());
-                        }
-                        let data = mid.encode_into(ed, params);
-                        if data.is_empty() {
-                            return Err(
-                                "the selected output profile cannot encode this input".into()
-                            );
-                        }
 
                         match output_category {
                             OutputFileFormatCategory::Common | OutputFileFormatCategory::Bin => {
                                 if *stdout {
                                     std::io::stdout().write_all(&data)?;
-                                } else {
+                                } else if *override_output {
                                     fs::write(&output_file_path, data)?;
+                                } else {
+                                    let mut file = fs::File::create_new(&output_file_path)?;
+                                    if let Err(error) = file.write_all(&data) {
+                                        drop(file);
+                                        let _ = fs::remove_file(&output_file_path);
+                                        return Err(error.into());
+                                    }
                                 }
                             }
                             OutputFileFormatCategory::C_Array => {
@@ -215,6 +284,7 @@ pub fn process() -> Result<(), Box<dyn std::error::Error>> {
                             output_file_path.to_string_lossy(),
                             e
                         );
+                        first_error.get_or_insert(e);
                     }
                 }
 
@@ -250,6 +320,9 @@ pub fn process() -> Result<(), Box<dyn std::error::Error>> {
                 }
             });
 
+            if let Some(error) = first_error {
+                return Err(error);
+            }
             let end_time = std::time::Instant::now();
             let duration = end_time - total_start_time;
             log::info!("");
@@ -266,13 +339,6 @@ pub fn process() -> Result<(), Box<dyn std::error::Error>> {
             );
         }
         SubCommands::EncodeFrames(args) => encode_frames_command(args)?,
-        SubCommands::SpriteStack {
-            inputs,
-            out,
-            resolution,
-        } => {
-            crate::sprite_stack::cli::convert(inputs, out, *resolution)?;
-        }
         SubCommands::BakeFont {
             ttf,
             charset,
