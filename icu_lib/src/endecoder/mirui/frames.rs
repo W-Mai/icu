@@ -293,9 +293,9 @@ pub fn encode(animation: &Animation, options: FramesOptions) -> Result<FramesOut
 
     let encoded = encoder.finish().map_err(FramesError::Write)?;
     let reports = encoded.reports().to_vec();
-    let mut document = Document::new_with_limits(PayloadLimits::HOST);
+    let mut document = Document::new_with_limits(&PayloadLimits::HOST);
     let id = document
-        .push_frames_with_flags(encoded, ChunkFlags::CRITICAL)
+        .push_frames_with_flags(&encoded, ChunkFlags::CRITICAL)
         .map_err(FramesError::Document)?;
     document.set_primary(id).map_err(FramesError::Document)?;
     let bytes = document
@@ -306,12 +306,9 @@ pub fn encode(animation: &Animation, options: FramesOptions) -> Result<FramesOut
 }
 
 fn verify(bytes: &[u8]) -> Result<(), FramesError> {
-    let options = ReadOptions::new().with_payload_limits(PayloadLimits::HOST);
+    let options = ReadOptions::new().with_payload_limits(&PayloadLimits::HOST);
     let reader = Reader::open_with(bytes, &options).map_err(FramesError::Verify)?;
-    let primary = reader
-        .primary()
-        .map_err(FramesError::Verify)?
-        .ok_or(FramesError::MissingFrames)?;
+    let primary = reader.primary().ok_or(FramesError::MissingFrames)?;
     let frames = primary
         .frames(&PayloadLimits::HOST)
         .map_err(FramesError::Frames)?
@@ -358,11 +355,10 @@ mod tests {
         assert_eq!(output.reports().len(), 2);
         assert_eq!(output.reports()[1].encoding(), None);
 
-        let options = ReadOptions::new().with_payload_limits(PayloadLimits::HOST);
+        let options = ReadOptions::new().with_payload_limits(&PayloadLimits::HOST);
         let reader = Reader::open_with(output.bytes(), &options).unwrap();
         let frames = reader
             .primary()
-            .unwrap()
             .unwrap()
             .frames(&PayloadLimits::HOST)
             .unwrap()
@@ -403,5 +399,21 @@ mod tests {
             .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png)
             .unwrap();
         assert!(animation::decode(&bytes).unwrap().is_none());
+    }
+
+    #[test]
+    fn mirui_decodes_icu_encoded_frames() {
+        let animation = animation();
+        for options in [FramesOptions::new(), FramesOptions::new().with_quality(75)] {
+            let encoded = encode(&animation, options).unwrap();
+            let frames = mirui::render::frames::Frames::from_mirx_with(
+                encoded.into_bytes(),
+                mirui::render::texture::MirxDecodeOptions::host(),
+            )
+            .expect("mirui should decode ICU FRAMES container");
+            let meta = frames.meta();
+            assert_eq!(meta.frame_count, 2);
+            assert_eq!((meta.width, meta.height), (3, 2));
+        }
     }
 }

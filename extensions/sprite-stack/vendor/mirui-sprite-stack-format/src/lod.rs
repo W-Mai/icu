@@ -1,13 +1,14 @@
 //! Optional SLOD chunk containing sparse levels in base atlas coordinates.
 pub mod bake;
 
-use crate::StackDescriptor;
+use crate::{StackDescriptor, relocation_policy};
 use mirx::{
     ChunkFlags, ChunkType, Reader,
-    image::{ImageRef, SampleLayout},
+    extension::{ExtensionSpec, Policy},
+    image::{ImageView, SampleLayout},
 };
 
-pub const CHUNK_TYPE: ChunkType = ChunkType::new(0x534c).unwrap();
+pub const CHUNK_TYPE: ChunkType = ChunkType::from_tag(*b"SL").unwrap();
 const HEADER: usize = 20;
 const RECORD: usize = 12;
 
@@ -56,19 +57,23 @@ pub struct StackLods<'a> {
     layers: u16,
     stride: u8,
 }
+
+impl ExtensionSpec for StackLods<'_> {
+    const CHUNK_TYPE: ChunkType = CHUNK_TYPE;
+    const POLICY: Policy = relocation_policy();
+}
 impl<'a> StackLods<'a> {
     pub fn from_reader(
         reader: &Reader<'a>,
         stack: StackDescriptor<'a>,
-        image: ImageRef<'a>,
+        image: ImageView<'a>,
     ) -> Result<Option<Self>, LodError> {
-        let mut chunks = reader.chunks().filter(|c| c.chunk_type() == CHUNK_TYPE);
-        let Some(chunk) = chunks.next() else {
+        let Some(chunk) = reader
+            .optional_single_chunk(CHUNK_TYPE)
+            .map_err(|_| LodError::Duplicate)?
+        else {
             return Ok(None);
         };
-        if chunks.next().is_some() {
-            return Err(LodError::Duplicate);
-        }
         if chunk.flags() != ChunkFlags::NONE {
             return Err(LodError::InvalidHeader);
         }
@@ -77,7 +82,7 @@ impl<'a> StackLods<'a> {
     pub fn open(
         p: &'a [u8],
         stack: StackDescriptor<'a>,
-        image: ImageRef<'a>,
+        image: ImageView<'a>,
     ) -> Result<Self, LodError> {
         if p.len() < HEADER
             || &p[..4] != b"SLOD"

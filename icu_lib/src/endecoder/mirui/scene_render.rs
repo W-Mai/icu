@@ -48,7 +48,9 @@ pub fn render_scene_into(scene: &mirx::scene::Scene, width: u32, height: u32, bu
     }
     let w = width.min(u16::MAX as u32) as u16;
     let h = height.min(u16::MAX as u32) as u16;
-    let mut texture = Texture::new(buffer, w, h, ColorFormat::RGBA8888);
+    let Ok(mut texture) = Texture::new(buffer, w, h, ColorFormat::RGBA8888) else {
+        return;
+    };
     texture.alpha_mode = mirui::render::texture::AlphaMode::Opaque;
     let mut renderer = SwRenderer::new(texture);
 
@@ -64,7 +66,7 @@ pub fn render_scene_into(scene: &mirx::scene::Scene, width: u32, height: u32, bu
         Fixed::from_int(h as i32),
     );
     let _ = mirui_scene.replay(&mut renderer, &clip, &resolver);
-    renderer.flush();
+    let _ = renderer.flush();
 }
 
 #[cfg(test)]

@@ -632,7 +632,7 @@ fn bake_font_command(
     };
     let font = bake_font(&ttf_bytes, &params)?;
     let mut document =
-        icu_lib::mirx::Document::new_with_limits(icu_lib::mirx::reader::PayloadLimits::HOST);
+        icu_lib::mirx::Document::new_with_limits(&icu_lib::mirx::reader::PayloadLimits::HOST);
     let id = document
         .push_font_with_flags(&font, icu_lib::mirx::ChunkFlags::CRITICAL)
         .map_err(|error| format!("failed to add MIRX font: {error:?}"))?;

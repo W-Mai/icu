@@ -632,7 +632,7 @@ pub fn draw_glyph_convert_section(
                             }],
                         };
                         let mut document = icu_lib::mirx::Document::new_with_limits(
-                            icu_lib::mirx::reader::PayloadLimits::HOST,
+                            &icu_lib::mirx::reader::PayloadLimits::HOST,
                         );
                         let bytes = (|| {
                             let id = document
@@ -1531,7 +1531,7 @@ fn draw_font_bake_section(
             match icu_lib::endecoder::mirui::font_bake::bake_font(&raw, &params) {
                 Ok(font) => {
                     let mut document = icu_lib::mirx::Document::new_with_limits(
-                        icu_lib::mirx::reader::PayloadLimits::HOST,
+                        &icu_lib::mirx::reader::PayloadLimits::HOST,
                     );
                     let bytes = (|| {
                         let id = document

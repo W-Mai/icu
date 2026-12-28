@@ -13,7 +13,7 @@ use mirx::{
     Document, Reader,
     document::{EncodeOptions, OpenOptions},
     extension::{Extension, SourcePolicy},
-    image::{ImageRef, SampleLayout},
+    image::{ImageView, SampleLayout},
     reader::{PayloadLimits, ReadOptions},
 };
 
@@ -34,14 +34,14 @@ pub fn parse_ramps(text: &str) -> Result<Vec<[u8; 2]>, String> {
 }
 struct Source<'a> {
     desc: StackDescriptor<'a>,
-    image: ImageRef<'a>,
+    image: ImageView<'a>,
     levels: Option<StackLods<'a>>,
 }
 impl<'a> Source<'a> {
     fn open(bytes: &'a [u8]) -> Result<Self, String> {
         let reader = Reader::open_with(
             bytes,
-            &ReadOptions::new().with_payload_limits(PayloadLimits::HOST),
+            &ReadOptions::new().with_payload_limits(&PayloadLimits::HOST),
         )
         .map_err(|e| format!("invalid MIRX: {e:?}"))?;
         let (desc, image) =
@@ -137,7 +137,7 @@ pub fn bake(bytes: &[u8], steps: &[u16], ramps: &[[u8; 2]]) -> Result<Vec<u8>, S
     let mut doc = Document::open_with(
         bytes,
         &OpenOptions::new()
-            .with_payload_limits(PayloadLimits::HOST)
+            .with_payload_limits(&PayloadLimits::HOST)
             .with_source_policies(&policies),
     )
     .map_err(|e| format!("cannot open sprite document: {e:?}"))?;

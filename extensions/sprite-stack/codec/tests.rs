@@ -67,13 +67,10 @@ fn png_layers_round_trip_through_a_primary_image_and_checked_geometry() {
     let data = encode(&stack).unwrap();
     let reader = Reader::open_with(
         &data,
-        &ReadOptions::new().with_payload_limits(PayloadLimits::HOST),
+        &ReadOptions::new().with_payload_limits(&PayloadLimits::HOST),
     )
     .unwrap();
-    assert_eq!(
-        reader.primary().unwrap().unwrap().chunk_type(),
-        ChunkType::IMAGE
-    );
+    assert_eq!(reader.primary().unwrap().chunk_type(), ChunkType::IMAGE);
     let ext = reader
         .chunks()
         .find(|c| c.chunk_type() == CHUNK_TYPE)

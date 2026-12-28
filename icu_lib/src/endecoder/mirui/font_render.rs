@@ -1,7 +1,7 @@
 use image::imageops::overlay;
 use image::RgbaImage;
 use mirui::render::backends::sw::SwRenderer;
-use mirui::render::canvas::Canvas;
+use mirui::render::canvas::{Canvas, Paint};
 use mirui::render::path::{Path, PathCmd};
 use mirui::render::raster::FillRule;
 use mirui::render::texture::{AlphaMode, ColorFormat, Texture};
@@ -10,8 +10,16 @@ use mirx::font::{
     FontAdvanceSource, FontRepresentationFallback, FontRepresentationKind,
     FontRepresentationRequest, FontRepresentations, GlyphId, RasterMetrics,
 };
-use mirx::scene::Paint;
 use ttf_parser::Face;
+
+fn mirui_color(color: mirx::types::Color) -> mirui::types::Color {
+    mirui::types::Color {
+        r: color.r,
+        g: color.g,
+        b: color.b,
+        a: color.a,
+    }
+}
 
 pub fn render_font_atlas(font: &mirx::font::Font) -> RgbaImage {
     let Some(representation) = font.representation(0) else {
@@ -95,7 +103,7 @@ pub fn render_freetype_glyph_at(
     let mut buffer = vec![0u8; (actual_w * actual_h * 4) as usize];
     let w = actual_w.min(u16::MAX as u32) as u16;
     let h = actual_h.min(u16::MAX as u32) as u16;
-    let texture = Texture::new(&mut buffer, w, h, ColorFormat::RGBA8888);
+    let texture = Texture::new(&mut buffer, w, h, ColorFormat::RGBA8888).ok()?;
     let mut renderer = SwRenderer::new(texture).with_alpha_mode(AlphaMode::Blend);
     let clip = Rect::new(
         Fixed::ZERO,
@@ -125,23 +133,9 @@ pub fn render_freetype_glyph_at(
             }
         }
     }
-    let paint = mirui::render::canvas::Paint::Color(
-        mirui::types::Color {
-            r: color.r,
-            g: color.g,
-            b: color.b,
-            a: color.a,
-        }
-        .into(),
-    );
-    renderer.fill_path(
-        &path,
-        &clip,
-        &paint,
-        255,
-        mirui::render::raster::FillRule::NonZero,
-    );
-    renderer.flush();
+    let paint = Paint::Color(mirui_color(color));
+    renderer.fill_path(&path, &clip, &paint, 255, FillRule::NonZero);
+    renderer.flush().ok()?;
     let mut img = RgbaImage::from_raw(actual_w, actual_h, buffer)?;
     for px in img.pixels_mut() {
         px.0[0] = color.r;
@@ -170,7 +164,7 @@ pub fn render_freetype_glyph_on_canvas(
     let mut buffer = vec![0u8; (canvas_w * canvas_h * 4) as usize];
     let w = canvas_w.min(u16::MAX as u32) as u16;
     let h = canvas_h.min(u16::MAX as u32) as u16;
-    let texture = Texture::new(&mut buffer, w, h, ColorFormat::RGBA8888);
+    let texture = Texture::new(&mut buffer, w, h, ColorFormat::RGBA8888).ok()?;
     let mut renderer = SwRenderer::new(texture).with_alpha_mode(AlphaMode::Blend);
     let clip = Rect::new(
         Fixed::ZERO,
@@ -190,9 +184,9 @@ pub fn render_freetype_glyph_on_canvas(
             PathCmd::Close => path.close(),
         };
     }
-    let paint = Paint::Color(color);
+    let paint = Paint::Color(mirui_color(color));
     renderer.fill_path(&path, &clip, &paint, 255, FillRule::NonZero);
-    renderer.flush();
+    renderer.flush().ok()?;
     let mut img = RgbaImage::from_raw(canvas_w, canvas_h, buffer)
         .unwrap_or_else(|| RgbaImage::new(canvas_w, canvas_h));
     for px in img.pixels_mut() {
@@ -220,7 +214,9 @@ pub fn render_freetype_glyphs(
     let mut buffer = vec![0u8; (grid_w * grid_h * 4) as usize];
     let w = grid_w.min(u16::MAX as u32) as u16;
     let h = grid_h.min(u16::MAX as u32) as u16;
-    let texture = Texture::new(&mut buffer, w, h, ColorFormat::RGBA8888);
+    let Ok(texture) = Texture::new(&mut buffer, w, h, ColorFormat::RGBA8888) else {
+        return RgbaImage::new(grid_w, grid_h);
+    };
     let mut renderer = SwRenderer::new(texture).with_alpha_mode(AlphaMode::Blend);
     let clip = Rect::new(
         Fixed::ZERO,
@@ -261,10 +257,12 @@ pub fn render_freetype_glyphs(
                 }
             }
         }
-        let paint = Paint::Color(color);
+        let paint = Paint::Color(mirui_color(color));
         renderer.fill_path(&path, &clip, &paint, 255, FillRule::NonZero);
     }
-    renderer.flush();
+    if renderer.flush().is_err() {
+        return RgbaImage::new(grid_w, grid_h);
+    }
     let mut img = RgbaImage::from_raw(grid_w, grid_h, buffer)
         .unwrap_or_else(|| RgbaImage::new(grid_w, grid_h));
     for px in img.pixels_mut() {

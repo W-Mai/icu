@@ -323,7 +323,7 @@ fn encode_coded_image(
     let stream = encode_stream(&samples, layout, width, height, coding)?;
     let asset = mirx::image::EncodedImageAsset::new(surface, stream.record(), &stream.bytes);
     asset.preflight(&mirx::reader::PayloadLimits::HOST).ok()?;
-    let mut document = mirx::Document::new_with_limits(mirx::reader::PayloadLimits::HOST);
+    let mut document = mirx::Document::new_with_limits(&mirx::reader::PayloadLimits::HOST);
     let id = document.push_encoded_image(&asset).ok()?;
     document.set_primary(id).ok()?;
     document.encode(&mirx::document::EncodeOptions::new()).ok()
@@ -347,7 +347,7 @@ fn encode_indexed_image(
     if coding == MirxCoding::Raw {
         let stride = aligned_stride(format, image.width, stride_alignment)?;
         let samples = indexed_to_mirx_pixels(image, format, stride)?;
-        let asset = mirx::image::ImageAsset::new(
+        let asset = mirx::image::FlatImageAsset::new(
             image.width,
             image.height,
             format,
@@ -356,7 +356,7 @@ fn encode_indexed_image(
         )
         .with_extra(Cow::Borrowed(&palette));
         let document =
-            mirx::Document::new_flat_with_limits(asset, mirx::reader::PayloadLimits::HOST).ok()?;
+            mirx::Document::new_flat_with_limits(asset, &mirx::reader::PayloadLimits::HOST).ok()?;
         return document.encode(&mirx::document::EncodeOptions::new()).ok();
     }
     let stride = format.minimum_stride(image.width)?;
@@ -365,14 +365,14 @@ fn encode_indexed_image(
     let asset = mirx::image::EncodedImageAsset::new(surface, stream.record(), &stream.bytes)
         .with_color_table(&palette);
     asset.preflight(&mirx::reader::PayloadLimits::HOST).ok()?;
-    let mut document = mirx::Document::new_with_limits(mirx::reader::PayloadLimits::HOST);
+    let mut document = mirx::Document::new_with_limits(&mirx::reader::PayloadLimits::HOST);
     let id = document.push_encoded_image(&asset).ok()?;
     document.set_primary(id).ok()?;
     document.encode(&mirx::document::EncodeOptions::new()).ok()
 }
 
 fn encode_fonts(fonts: &[mirx::font::Font]) -> Vec<u8> {
-    let mut document = mirx::Document::new_with_limits(mirx::reader::PayloadLimits::HOST);
+    let mut document = mirx::Document::new_with_limits(&mirx::reader::PayloadLimits::HOST);
     let mut primary = None;
     for font in fonts {
         let Ok(id) = document.push_font_with_flags(font, mirx::ChunkFlags::CRITICAL) else {
@@ -390,20 +390,19 @@ fn encode_fonts(fonts: &[mirx::font::Font]) -> Vec<u8> {
 
 /// Borrows raw samples, decoding a bounded coded image only for the duration of the callback.
 pub fn with_image_surface<T>(
-    image: mirx::image::ImageRef<'_>,
+    image: mirx::image::ImageView<'_>,
     read: impl FnOnce(mirx::image::SurfaceView<'_>) -> Option<T>,
 ) -> Option<T> {
     let image = match image {
-        mirx::image::ImageRef::Raw(surface) => return read(surface),
-        mirx::image::ImageRef::Encoded(encoded) => encoded,
+        mirx::image::ImageView::Raw(surface) => return read(surface),
+        mirx::image::ImageView::Encoded(encoded) => encoded,
     };
     let limits = mirx::reader::PayloadLimits::HOST;
     if image.group_count() > limits.max_raster_groups() as usize {
         return None;
     }
     let mut slots = vec![None; image.group_count()];
-    let mut budget = mirx::image::CoverageBudget::new(limits.max_raster_work());
-    let groups = image.groups_into(&mut slots, &mut budget).ok()?;
+    let groups = image.groups_into(&mut slots, &limits).ok()?;
     let plan = groups
         .decode_plan(mirx::image::SurfaceRequirements::new(), &limits)
         .ok()?;
@@ -419,7 +418,7 @@ pub fn with_image_surface<T>(
 }
 
 /// Converts a parsed raw or encoded MIRX image into RGBA pixels.
-pub fn decode_image(image: mirx::image::ImageRef<'_>) -> Option<RgbaImage> {
+pub fn decode_image(image: mirx::image::ImageView<'_>) -> Option<RgbaImage> {
     with_image_surface(image, surface_to_rgba)
 }
 
@@ -464,7 +463,7 @@ impl EnDecoder for Mirx {
                             Some(v) => v,
                             None => return Vec::new(),
                         };
-                        let asset = mirx::image::ImageAsset::new(
+                        let asset = mirx::image::FlatImageAsset::new(
                             w,
                             h,
                             mirx_cf,
@@ -473,7 +472,7 @@ impl EnDecoder for Mirx {
                         );
                         let Ok(document) = mirx::Document::new_flat_with_limits(
                             asset,
-                            mirx::reader::PayloadLimits::HOST,
+                            &mirx::reader::PayloadLimits::HOST,
                         ) else {
                             return Vec::new();
                         };
@@ -486,7 +485,7 @@ impl EnDecoder for Mirx {
             }
             MiData::PATH(scene_data) => {
                 let mut document =
-                    mirx::Document::new_with_limits(mirx::reader::PayloadLimits::HOST);
+                    mirx::Document::new_with_limits(&mirx::reader::PayloadLimits::HOST);
                 let Ok(id) =
                     document.push_vector_with_flags(&scene_data.scene, mirx::ChunkFlags::CRITICAL)
                 else {
@@ -516,8 +515,8 @@ impl EnDecoder for Mirx {
     }
 
     fn decode(&self, data: Vec<u8>) -> MiData {
-        let options =
-            mirx::reader::ReadOptions::new().with_payload_limits(mirx::reader::PayloadLimits::HOST);
+        let options = mirx::reader::ReadOptions::new()
+            .with_payload_limits(&mirx::reader::PayloadLimits::HOST);
         let reader = match mirx::Reader::open_with(&data, &options) {
             Ok(reader) => reader,
             Err(_) => return MiData::RGBA(RgbaImage::new(0, 0)),
@@ -530,7 +529,7 @@ impl EnDecoder for Mirx {
                     .unwrap_or_else(|| RgbaImage::new(0, 0)),
             );
         }
-        if let Ok(Some(primary)) = reader.primary() {
+        if let Some(primary) = reader.primary() {
             if primary.chunk_type() == mirx::ChunkType::IMAGE {
                 return MiData::RGBA(
                     primary
@@ -542,7 +541,7 @@ impl EnDecoder for Mirx {
                 );
             }
             if primary.chunk_type() == mirx::ChunkType::VECTOR {
-                if let Ok(scene) = mirx::scene::Scene::decode(primary.payload()) {
+                if let Ok(Some(scene)) = primary.decode_vector(&mirx::reader::PayloadLimits::HOST) {
                     return MiData::PATH(SceneData { scene });
                 }
             }
@@ -551,14 +550,19 @@ impl EnDecoder for Mirx {
             .chunks()
             .find(|chunk| chunk.chunk_type() == mirx::ChunkType::VECTOR)
         {
-            if let Ok(scene) = mirx::scene::Scene::decode(chunk.payload()) {
+            if let Ok(Some(scene)) = chunk.decode_vector(&mirx::reader::PayloadLimits::HOST) {
                 return MiData::PATH(SceneData { scene });
             }
         }
         let fonts: Vec<mirx::font::Font> = reader
             .chunks()
             .filter(|chunk| chunk.chunk_type() == mirx::ChunkType::FONT)
-            .filter_map(|chunk| mirx::font::Font::decode(chunk.payload()).ok())
+            .filter_map(|chunk| {
+                chunk
+                    .decode_font(&mirx::reader::PayloadLimits::HOST)
+                    .ok()
+                    .flatten()
+            })
             .collect();
         if fonts.len() == 1 {
             return MiData::FONT(FontData::Mirx(fonts.into_iter().next().unwrap()));
@@ -577,8 +581,8 @@ impl EnDecoder for Mirx {
     }
 
     fn info(&self, data: &[u8]) -> ImageInfo {
-        let options =
-            mirx::reader::ReadOptions::new().with_payload_limits(mirx::reader::PayloadLimits::HOST);
+        let options = mirx::reader::ReadOptions::new()
+            .with_payload_limits(&mirx::reader::PayloadLimits::HOST);
         match mirx::Reader::open_with(data, &options) {
             Ok(reader) if reader.flat_image().is_some() => {
                 let image = reader.flat_image().unwrap();
@@ -595,13 +599,17 @@ impl EnDecoder for Mirx {
                 for chunk in reader.chunks() {
                     match chunk.chunk_type() {
                         mirx::ChunkType::VECTOR => {
-                            if let Ok(scene) = mirx::scene::Scene::decode(chunk.payload()) {
+                            if let Ok(Some(scene)) =
+                                chunk.decode_vector(&mirx::reader::PayloadLimits::HOST)
+                            {
                                 chunks_info
                                     .insert("vector".into(), json!({"op_count": scene.ops.len()}));
                             }
                         }
                         mirx::ChunkType::FONT => {
-                            if let Ok(font) = mirx::font::Font::decode(chunk.payload()) {
+                            if let Ok(Some(font)) =
+                                chunk.decode_font(&mirx::reader::PayloadLimits::HOST)
+                            {
                                 let representations = (0..font.representation_count())
                                     .filter_map(|index| font.representation(index))
                                     .map(|representation| {
@@ -747,12 +755,11 @@ mod tests {
             .with_color_format(ColorFormat::RGBA8888)
             .with_mirx_coding(coding);
         let bytes = ed.encode(&MiData::RGBA(img.clone()), params);
-        let options =
-            mirx::reader::ReadOptions::new().with_payload_limits(mirx::reader::PayloadLimits::HOST);
+        let options = mirx::reader::ReadOptions::new()
+            .with_payload_limits(&mirx::reader::PayloadLimits::HOST);
         let reader = mirx::Reader::open_with(&bytes, &options).unwrap();
         let image = reader
             .primary()
-            .unwrap()
             .unwrap()
             .image()
             .unwrap()
@@ -1123,5 +1130,159 @@ mod tests {
             .unwrap();
         let vector = chunks.get("vector").unwrap();
         assert_eq!(vector.get("op_count").and_then(|v| v.as_u64()), Some(1));
+    }
+
+    #[test]
+    fn mirui_decodes_icu_encoded_images_vector_and_font() {
+        let img = sample_rgba(12, 5);
+        for cf in [
+            ColorFormat::RGB565,
+            ColorFormat::RGB565Swapped,
+            ColorFormat::RGB888,
+            ColorFormat::XRGB8888,
+            ColorFormat::RGBA8888,
+            ColorFormat::BGRA8888,
+        ] {
+            let bytes = Mirx.encode(
+                &MiData::RGBA(img.clone()),
+                EncoderParams::default().with_color_format(cf),
+            );
+            let texture = mirui::render::texture::Texture::from_mirx_with(
+                bytes,
+                mirui::render::texture::MirxDecodeOptions::host(),
+            )
+            .unwrap_or_else(|err| panic!("mirui failed to decode flat {cf:?}: {err:?}"));
+            assert_eq!((texture.width(), texture.height()), (12, 5));
+        }
+
+        for coding in [
+            MirxCoding::Pixel,
+            MirxCoding::Rle,
+            MirxCoding::Lz4,
+            MirxCoding::FrequencyReversible,
+            MirxCoding::FrequencyQuantized(55),
+        ] {
+            let bytes = Mirx.encode(
+                &MiData::RGBA(img.clone()),
+                EncoderParams::default()
+                    .with_color_format(ColorFormat::RGBA8888)
+                    .with_mirx_coding(coding),
+            );
+            let texture = mirui::render::texture::Texture::from_mirx_with(
+                bytes,
+                mirui::render::texture::MirxDecodeOptions::host(),
+            )
+            .unwrap_or_else(|err| panic!("mirui failed to decode {coding:?}: {err:?}"));
+            assert_eq!((texture.width(), texture.height()), (12, 5));
+        }
+
+        for (format, bpp, coding) in [
+            (ColorFormat::I2, 2, MirxCoding::Raw),
+            (ColorFormat::I2, 2, MirxCoding::Rle),
+            (ColorFormat::I2, 2, MirxCoding::Lz4),
+            (ColorFormat::I8, 8, MirxCoding::FrequencyReversible),
+            (ColorFormat::I8, 8, MirxCoding::FrequencyQuantized(25)),
+        ] {
+            let mut indexed = sample_indexed();
+            indexed.bpp = bpp;
+            let bytes = Mirx.encode(
+                &MiData::INDEXED(indexed),
+                EncoderParams::default()
+                    .with_color_format(format)
+                    .with_mirx_coding(coding),
+            );
+            let texture = mirui::render::texture::Texture::from_mirx_with(
+                bytes,
+                mirui::render::texture::MirxDecodeOptions::host(),
+            )
+            .unwrap_or_else(|err| {
+                panic!("mirui failed to decode indexed {format:?} {coding:?}: {err:?}")
+            });
+            assert_eq!((texture.width(), texture.height()), (5, 2));
+        }
+
+        let scene = mirx::scene::Scene {
+            ops: vec![mirx::scene::SceneOp::FillPath {
+                path: mirx::scene::Path {
+                    cmds: vec![
+                        mirx::scene::PathCmd::MoveTo(mirx::types::Point::new(
+                            mirx::types::Fixed::from_int(0),
+                            mirx::types::Fixed::from_int(0),
+                        )),
+                        mirx::scene::PathCmd::LineTo(mirx::types::Point::new(
+                            mirx::types::Fixed::from_int(10),
+                            mirx::types::Fixed::from_int(0),
+                        )),
+                        mirx::scene::PathCmd::LineTo(mirx::types::Point::new(
+                            mirx::types::Fixed::from_int(10),
+                            mirx::types::Fixed::from_int(10),
+                        )),
+                        mirx::scene::PathCmd::Close,
+                    ],
+                },
+                transform: mirx::types::Transform::IDENTITY,
+                paint: mirx::scene::Paint::Color(mirx::types::Color {
+                    r: 255,
+                    g: 128,
+                    b: 0,
+                    a: 255,
+                }),
+                opa: 255,
+                fill_rule: mirx::scene::FillRule::NonZero,
+            }],
+        };
+        let vector_bytes =
+            Mirx.encode(&MiData::PATH(SceneData { scene }), EncoderParams::default());
+        let decoded_scene = mirui::render::scene::Scene::from_mirx_with(
+            &vector_bytes,
+            &mirx::reader::PayloadLimits::HOST,
+        )
+        .expect("mirui should decode ICU VECTOR container");
+        assert_eq!(decoded_scene.ops.len(), 1);
+
+        let cmap = [mirx::font::CmapEntry::new('A', mirx::font::GlyphId::new(0))];
+        let map = mirx::font::GlyphMap::cells(4, 4, cmap.len()).unwrap();
+        let data = [0u8; 8];
+        let surface = mirx::font::RawGlyphs::builder(map, mirx::image::SampleLayout::A4)
+            .build(&data)
+            .unwrap();
+        let face = mirx::font::FontFace::new(
+            4,
+            mirx::font::GlyphId::NOTDEF,
+            1,
+            mirx::types::Fixed::from_int(3),
+            mirx::types::Fixed::from_int(-1),
+            mirx::types::Fixed::ZERO,
+        )
+        .unwrap();
+        let advances = [mirx::types::Fixed::from_int(4)];
+        let metrics = [mirx::font::RasterMetrics::new(
+            mirx::types::Fixed::ZERO,
+            mirx::types::Fixed::from_int(3),
+        )];
+        let representations = [mirx::font::RepresentationAsset::new(
+            mirx::font::FontRepresentation::coverage(4, 4, 8).unwrap(),
+            0,
+        )];
+        let surfaces = [mirx::font::GlyphSurfaceAsset::raw(surface)];
+        let font = mirx::font::Font::from_asset(
+            mirx::font::FontAsset::new(
+                face,
+                &cmap,
+                mirx::font::FontAdvanceSource::Advances(&advances),
+            )
+            .with_rasters(&representations, &metrics, &surfaces),
+            &mirx::reader::PayloadLimits::HOST,
+        )
+        .unwrap();
+        let font_bytes = Mirx.encode(
+            &MiData::FONT(FontData::Mirx(font)),
+            EncoderParams::default(),
+        );
+        mirui::render::font::mirx::OwnedMirxFontProvider::from_mirx(
+            font_bytes,
+            &mirx::reader::PayloadLimits::HOST,
+        )
+        .expect("mirui should decode ICU FONT container");
     }
 }

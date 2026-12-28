@@ -627,18 +627,21 @@ pub fn merge_fonts(fonts: &[Font]) -> Result<Font, FontBakeError> {
 }
 
 pub fn merge_font_chunks(inputs: &[Vec<u8>]) -> Result<Vec<u8>, FontBakeError> {
+    let options = mirx::reader::ReadOptions::new().with_payload_limits(&PayloadLimits::HOST);
     let mut fonts = Vec::new();
     for input in inputs {
-        let reader = mirx::Reader::open(input).map_err(|_| FontBakeError::Container)?;
-        for chunk in reader
-            .chunks()
-            .filter(|chunk| chunk.chunk_type() == mirx::ChunkType::FONT)
-        {
-            fonts.push(Font::decode(chunk.payload()).map_err(|_| FontBakeError::InvalidFace)?);
+        let reader =
+            mirx::Reader::open_with(input, &options).map_err(|_| FontBakeError::Container)?;
+        for chunk in reader.chunks_of(mirx::ChunkType::FONT) {
+            let font = chunk
+                .decode_font(&PayloadLimits::HOST)
+                .map_err(|_| FontBakeError::InvalidFace)?
+                .ok_or(FontBakeError::InvalidFace)?;
+            fonts.push(font);
         }
     }
     let font = merge_fonts(&fonts)?;
-    let mut document = mirx::Document::new_with_limits(PayloadLimits::HOST);
+    let mut document = mirx::Document::new_with_limits(&PayloadLimits::HOST);
     let id = document
         .push_font_with_flags(&font, mirx::ChunkFlags::CRITICAL)
         .map_err(|_| FontBakeError::Container)?;
@@ -792,7 +795,7 @@ mod tests {
         let inputs = [sdf, coverage]
             .iter()
             .map(|font| {
-                let mut document = mirx::Document::new_with_limits(PayloadLimits::HOST);
+                let mut document = mirx::Document::new_with_limits(&PayloadLimits::HOST);
                 let id = document
                     .push_font_with_flags(font, mirx::ChunkFlags::CRITICAL)
                     .unwrap();
@@ -812,5 +815,7 @@ mod tests {
         let font = Font::decode(faces[0].payload()).unwrap();
         assert_eq!(font.representation_count(), 2);
         assert_eq!(font.surface_count(), 2);
+        mirui::render::font::mirx::OwnedMirxFontProvider::from_mirx(merged, &PayloadLimits::HOST)
+            .expect("mirui should decode merged ICU FONT container");
     }
 }

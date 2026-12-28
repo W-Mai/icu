@@ -63,7 +63,7 @@ pub fn draw_path_export_section(
                 }
                 "MIRX" if state.context.mirx_export_kind == "scene" => {
                     let mut document = icu_lib::mirx::Document::new_with_limits(
-                        icu_lib::mirx::reader::PayloadLimits::HOST,
+                        &icu_lib::mirx::reader::PayloadLimits::HOST,
                     );
                     let bytes = (|| {
                         let id = document

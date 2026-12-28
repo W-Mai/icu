@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use icu_lib::mirx;
 use image::RgbaImage;
 use mirui_sprite_stack_format::{StackDescriptor, StackError};
-use mirx::image::{AtlasMap, ColorFormat, ImageAsset, Region, SampleLayout};
+use mirx::image::{AtlasMap, ColorFormat, FlatImageAsset, Region, SampleLayout};
 use mirx::reader::{PayloadLimits, ReadOptions};
 use mirx::{Document, Reader};
 
@@ -173,7 +173,7 @@ pub fn encode(stack: &SpriteStack) -> Result<Vec<u8>, String> {
     )
     .map_err(|e| e.to_string())?;
     opaque_or_clear(&stack.atlas)?;
-    let asset = ImageAsset::new(
+    let asset = FlatImageAsset::new(
         w,
         h,
         ColorFormat::RGBA8888,
@@ -182,7 +182,7 @@ pub fn encode(stack: &SpriteStack) -> Result<Vec<u8>, String> {
             .ok_or("invalid row stride")?,
         Cow::Borrowed(stack.atlas.as_raw()),
     );
-    let mut doc = Document::new_with_limits(PayloadLimits::HOST);
+    let mut doc = Document::new_with_limits(&PayloadLimits::HOST);
     let err = |e| format!("cannot assemble sprite document: {e:?}");
     let id = doc.push_image(&asset).map_err(err)?;
     doc.set_primary(id).map_err(err)?;
@@ -198,7 +198,7 @@ pub fn decode(bytes: &[u8]) -> Result<Option<SpriteStack>, String> {
     }
     let reader = Reader::open_with(
         bytes,
-        &ReadOptions::new().with_payload_limits(PayloadLimits::HOST),
+        &ReadOptions::new().with_payload_limits(&PayloadLimits::HOST),
     )
     .map_err(|e| format!("invalid MIRX document: {e:?}"))?;
     let (descriptor, image) = match StackDescriptor::from_reader_with_atlas(&reader) {
