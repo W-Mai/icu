@@ -2,13 +2,13 @@
 
 ## [Unreleased]
 
-- Decode A1, A2 and A4 alpha masks across the full 0–255 range, preserving opaque pixels on export to PNG.
+## [v0.12.0] - 2026-12-28
 
+- Restore the full 0–255 opacity range when decoding A1, A2 and A4 masks. Existing binary images decode correctly without re-encoding ([#3](https://github.com/W-Mai/icu/issues/3)).
 - Keep the viewer responsive to file drops while the native import dialog is open.
-
 - Slice polygonal OBJ models with `icu convert -F mirx`. Use `--layers` to combine ordered PNG slices into one MIRX sprite.
-- Preview sprite atlases with indexed MIRX palettes.
-- Inspect the original mesh, rotate the sliced model, vary the exploded-view spacing and export the sprite from the viewer.
+- Inspect the original mesh, rotate the sliced model, adjust the exploded view and export the sprite from the viewer.
+- Bake and inspect sprite levels of detail in MIRX 0.65. Indexed atlases display their original palette colors.
 
 ## [v0.11.1] - 2026-09-18
 
