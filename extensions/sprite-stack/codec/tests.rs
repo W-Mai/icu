@@ -1,6 +1,6 @@
 use super::*;
 use image::Rgba;
-use mirui_sprite_stack_format::{CHUNK_TYPE, relocation_policy};
+use mirui_sprite_stack::format::{CHUNK_TYPE, relocation_policy};
 use mirx::{ChunkType, extension::Extension};
 
 const CUBE: &str = "v 0 0 0 1 0 0\nv 1 0 0 1 0 0\nv 1 0 1 1 0 0\nv 0 0 1 1 0 0\n\
@@ -176,7 +176,7 @@ fn rebaking_changes_only_detail_levels_and_previews_clipped_blocks() {
         Reader::open(data)
             .unwrap()
             .chunks()
-            .filter(|c| c.chunk_type() != mirui_sprite_stack_format::lod::CHUNK_TYPE)
+            .filter(|c| c.chunk_type() != mirui_sprite_stack::format::lod::CHUNK_TYPE)
             .map(|c| (c.chunk_type(), c.payload().to_vec()))
             .collect::<Vec<_>>()
     };

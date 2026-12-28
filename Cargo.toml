@@ -22,7 +22,7 @@ path = "src/main.rs"
 
 [dependencies]
 icu_lib = { version = "0.11.1" }
-mirui-sprite-stack-format = { version = "0.56.0", path = "extensions/sprite-stack/vendor/mirui-sprite-stack-format" }
+mirui-sprite-stack = { version = "0.65.0", default-features = false }
 clap = { version = "4.5.20", features = ["derive", "suggestions"] }
 clap_complete = "4.5.1"
 egui_plot = "0.36.0"

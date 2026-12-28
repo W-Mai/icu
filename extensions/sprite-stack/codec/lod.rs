@@ -5,7 +5,7 @@ use icu_lib::{
     mirx,
 };
 use image::{Rgba, RgbaImage};
-use mirui_sprite_stack_format::{
+use mirui_sprite_stack::format::{
     self as format, StackDescriptor,
     lod::{self, LodColor, LodError, StackLods},
 };

@@ -3,7 +3,7 @@ use std::borrow::Cow;
 
 use icu_lib::mirx;
 use image::RgbaImage;
-use mirui_sprite_stack_format::{StackDescriptor, StackError};
+use mirui_sprite_stack::format::{StackDescriptor, StackError};
 use mirx::image::{AtlasMap, ColorFormat, FlatImageAsset, Region, SampleLayout};
 use mirx::reader::{PayloadLimits, ReadOptions};
 use mirx::{Document, Reader};
