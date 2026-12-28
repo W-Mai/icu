@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Decode A1, A2 and A4 alpha masks across the full 0–255 range, preserving opaque pixels on export to PNG.
+
 - Keep the viewer responsive to file drops while the native import dialog is open.
 
 - Slice polygonal OBJ models with `icu convert -F mirx`. Use `--layers` to combine ordered PNG slices into one MIRX sprite.

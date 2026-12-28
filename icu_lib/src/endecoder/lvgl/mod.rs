@@ -495,6 +495,20 @@ mod tests {
     use crate::endecoder::utils::rle::RleCoder;
 
     #[test]
+    fn packed_alpha_expands_to_full_opacity_and_skips_row_padding() {
+        for (format, packed, expected) in [
+            (ColorFormat::A1, 0b0101_1111, [0, 255, 0, 255]),
+            (ColorFormat::A2, 0b0001_1011, [0, 85, 170, 255]),
+            (ColorFormat::A4, 0x05, [0, 85, 170, 255]),
+        ] {
+            let row = [packed, 0xaf, 0xff, 0xff];
+            let rgba = color_converter::rgba8888_from(&row.repeat(2), format, 4, 2, 4);
+            let pixels = expected.map(|alpha| [0, 0, 0, alpha]);
+            assert_eq!(rgba, pixels.as_flattened().repeat(2), "{format:?}");
+        }
+    }
+
+    #[test]
     fn image_header_parsing_is_safe_for_truncated_input() {
         for len in 0..12 {
             let mut data = vec![0; len];

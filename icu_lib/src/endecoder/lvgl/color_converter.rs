@@ -257,18 +257,21 @@ pub fn rgba8888_from(
         ColorFormat::A1 | ColorFormat::A2 | ColorFormat::A4 => {
             let bpp = color_format.get_bpp() as u8;
 
-            let alpha_iter = data.chunks_exact(stride_bytes).flat_map(|row| {
-                row.iter()
-                    .flat_map(|alpha| {
-                        (0u8..8u8 / bpp).flat_map(move |i| {
-                            std::iter::repeat_n(0, 3).chain(iter::once(
-                                (alpha >> ((8 / bpp - 1 - i) * bpp)) << (8 - bpp),
-                            ))
+            let mask = (1u8 << bpp) - 1;
+            let scale = 255 / mask;
+            data.chunks_exact(stride_bytes)
+                .flat_map(|row| {
+                    row.iter()
+                        .flat_map(|&byte| {
+                            (0..8 / bpp).rev().map(move |i| {
+                                let sample = (byte >> (i * bpp)) & mask;
+                                [0, 0, 0, sample * scale]
+                            })
                         })
-                    })
-                    .take((width * ColorFormat::ARGB8888.get_size() as u32) as usize)
-            });
-            alpha_iter.collect()
+                        .take(width as usize)
+                        .flatten()
+                })
+                .collect()
         }
         ColorFormat::A8 => {
             let argb_iter = data.chunks_exact(stride_bytes).flat_map(|row| {
